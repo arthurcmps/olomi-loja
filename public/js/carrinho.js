@@ -223,7 +223,35 @@ const renderPaymentBrick = async (totalFinal) => {
             amount: valorCorrigido
         },
         customization: {
-            visual: { style: { theme: 'default' } },
+            visual: {
+                style: {
+                    theme: 'default',
+                    // Identidade visual da Olomi (vinho, creme e dourado)
+                    customVariables: {
+                        formBackgroundColor: '#fffaf1',
+                        inputBackgroundColor: '#ffffff',
+                        textPrimaryColor: '#2b211c',
+                        textSecondaryColor: '#74685f',
+                        baseColor: '#351313',
+                        baseColorFirstVariant: '#4b1c1c',
+                        baseColorSecondVariant: '#efe0c8',
+                        buttonTextColor: '#fffaf1',
+                        errorColor: '#b42318',
+                        successColor: '#2f7d4f',
+                        outlinePrimaryColor: '#c56a18',
+                        outlineSecondaryColor: '#e2d3bd',
+                        borderRadiusSmall: '8px',
+                        borderRadiusMedium: '8px',
+                        borderRadiusLarge: '16px',
+                        inputBorderWidth: '1px',
+                        inputFocusedBorderWidth: '1px',
+                        inputVerticalPadding: '12px',
+                        inputHorizontalPadding: '12px',
+                        fontWeightSemiBold: '700',
+                        formPadding: '16px'
+                    }
+                }
+            },
             paymentMethods: {
                 creditCard: "all",   // 🟢 ATIVA CARTÕES DE CRÉDITO
                 debitCard: "all",    // 🟢 ATIVA CARTÕES DE DÉBITO
