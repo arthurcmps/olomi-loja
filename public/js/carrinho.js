@@ -248,7 +248,7 @@ const renderPaymentBrick = async (totalFinal) => {
                         inputVerticalPadding: '12px',
                         inputHorizontalPadding: '12px',
                         fontWeightSemiBold: '700',
-                        formPadding: '0px'
+                        formPadding: '16px'
                     }
                 }
             },
