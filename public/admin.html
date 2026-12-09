@@ -1,0 +1,1821 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="UTF-8" />
+
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <meta name="description" content="Painel administrativo da Olomi." />
+
+    <title>Painel Administrativo | Olomi</title>
+
+    <!-- Fontes -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+
+    <link
+        href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Inter:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap"
+        rel="stylesheet">
+
+    <!-- CSS -->
+    <link rel="stylesheet" href="./css/admin.css?v=1.0">
+
+    <!-- SweetAlert -->
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+
+    <!-- JavaScript -->
+    <script type="module" src="./js/admin.js" defer></script>
+</head>
+
+<body class="admin-page">
+
+    <!-- =====================================================
+         LOADING
+         ===================================================== -->
+
+    <div id="admin-loading" class="admin-loading" aria-live="polite">
+        <div class="admin-loading-card">
+
+            <div class="admin-spinner"></div>
+
+            <p>
+                Verificando acesso administrativo...
+            </p>
+
+        </div>
+    </div>
+
+
+    <!-- =====================================================
+         APP
+         ===================================================== -->
+
+    <div id="admin-app" class="admin-app" hidden>
+
+        <!-- =================================================
+             SIDEBAR
+             ================================================= -->
+
+        <aside id="admin-sidebar" class="admin-sidebar">
+
+            <div class="sidebar-brand">
+
+                <a href="index.html" class="sidebar-logo">
+                    <img src="./assets/img/logo.jpg" alt="Olomi">
+                </a>
+
+                <div class="sidebar-brand-text">
+
+                    <span>
+                        OLOMI
+                    </span>
+
+                    <small>
+                        Painel administrativo
+                    </small>
+
+                </div>
+
+            </div>
+
+
+            <!-- Navegação -->
+
+            <nav class="admin-nav" aria-label="Navegação administrativa">
+
+                <button type="button" class="admin-nav-item is-active" data-section="dashboard">
+                    <span class="nav-icon">⌂</span>
+
+                    <span>
+                        Dashboard
+                    </span>
+                </button>
+
+
+                <button type="button" class="admin-nav-item" data-section="products">
+                    <span class="nav-icon">◇</span>
+
+                    <span>
+                        Produtos
+                    </span>
+                </button>
+
+
+                <button type="button" class="admin-nav-item" data-section="orders">
+                    <span class="nav-icon">▣</span>
+
+                    <span>
+                        Pedidos
+                    </span>
+                </button>
+
+
+                <button type="button" class="admin-nav-item" data-section="customers">
+                    <span class="nav-icon">♙</span>
+
+                    <span>
+                        Clientes
+                    </span>
+                </button>
+
+
+                <button type="button" class="admin-nav-item" data-section="coupons">
+                    <span class="nav-icon">%</span>
+
+                    <span>
+                        Cupons
+                    </span>
+                </button>
+
+
+                <button type="button" class="admin-nav-item" data-section="settings">
+                    <span class="nav-icon">⚙</span>
+
+                    <span>
+                        Configurações
+                    </span>
+                </button>
+
+            </nav>
+
+
+            <!-- Rodapé sidebar -->
+
+            <div class="sidebar-footer">
+
+                <a href="index.html" class="back-store-link">
+                    <span>←</span>
+                    Voltar para a loja
+                </a>
+
+
+                <button type="button" id="admin-logout" class="logout-button">
+                    <span>↪</span>
+                    Sair
+                </button>
+
+            </div>
+
+        </aside>
+
+
+        <!-- =================================================
+             CONTEÚDO PRINCIPAL
+             ================================================= -->
+
+        <main class="admin-main">
+
+            <!-- Header -->
+
+            <header class="admin-header">
+
+                <div class="admin-header-left">
+
+                    <button type="button" id="sidebar-toggle" class="sidebar-toggle" aria-label="Abrir menu">
+                        ☰
+                    </button>
+
+
+                    <div>
+
+                        <span class="header-kicker">
+                            ADMINISTRAÇÃO
+                        </span>
+
+                        <h1 id="page-title">
+                            Dashboard
+                        </h1>
+
+                    </div>
+
+                </div>
+
+
+                <div class="admin-header-right">
+
+                    <div class="admin-user">
+
+                        <div class="admin-user-avatar">
+                            <span id="admin-user-initial">
+                                A
+                            </span>
+                        </div>
+
+                        <div class="admin-user-info">
+
+                            <strong id="admin-user-name">
+                                Administrador
+                            </strong>
+
+                            <span id="admin-user-email">
+                                —
+                            </span>
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+            </header>
+
+
+            <!-- =================================================
+                 DASHBOARD
+                 ================================================= -->
+
+            <section id="section-dashboard" class="admin-section is-active" data-section-content="dashboard">
+
+                <div class="section-intro">
+
+                    <div>
+
+                        <span class="section-kicker">
+                            VISÃO GERAL
+                        </span>
+
+                        <h2>
+                            Bem-vindo ao painel.
+                        </h2>
+
+                        <p>
+                            Acompanhe o movimento da Olomi em um só lugar.
+                        </p>
+
+                    </div>
+
+                    <button type="button" id="refresh-dashboard" class="secondary-button">
+                        ↻ Atualizar dados
+                    </button>
+
+                </div>
+
+
+                <!-- Cards -->
+
+                <div class="stats-grid">
+
+                    <article class="stat-card">
+
+                        <div class="stat-icon">
+                            R$
+                        </div>
+
+                        <div class="stat-content">
+
+                            <span>
+                                Faturamento
+                            </span>
+
+                            <strong id="stat-revenue">
+                                R$ 0,00
+                            </strong>
+
+                            <small>
+                                Pedidos pagos
+                            </small>
+
+                        </div>
+
+                    </article>
+
+
+                    <article class="stat-card">
+
+                        <div class="stat-icon">
+                            #
+                        </div>
+
+                        <div class="stat-content">
+
+                            <span>
+                                Pedidos
+                            </span>
+
+                            <strong id="stat-orders">
+                                0
+                            </strong>
+
+                            <small>
+                                Total registrado
+                            </small>
+
+                        </div>
+
+                    </article>
+
+
+                    <article class="stat-card">
+
+                        <div class="stat-icon">
+                            ◇
+                        </div>
+
+                        <div class="stat-content">
+
+                            <span>
+                                Produtos
+                            </span>
+
+                            <strong id="stat-products">
+                                0
+                            </strong>
+
+                            <small>
+                                Cadastrados
+                            </small>
+
+                        </div>
+
+                    </article>
+
+
+                    <article class="stat-card">
+
+                        <div class="stat-icon">
+                            ♙
+                        </div>
+
+                        <div class="stat-content">
+
+                            <span>
+                                Clientes
+                            </span>
+
+                            <strong id="stat-customers">
+                                0
+                            </strong>
+
+                            <small>
+                                Contas cadastradas
+                            </small>
+
+                        </div>
+
+                    </article>
+
+                </div>
+
+
+                <!-- =================================================
+                     DASHBOARD GRID
+                     ================================================= -->
+
+                <div class="dashboard-grid">
+
+                    <!-- Pedidos recentes -->
+
+                    <section class="admin-card">
+
+                        <div class="card-header">
+
+                            <div>
+
+                                <span class="card-kicker">
+                                    MOVIMENTAÇÃO
+                                </span>
+
+                                <h3>
+                                    Pedidos recentes
+                                </h3>
+
+                            </div>
+
+                            <button type="button" class="text-button" data-section-link="orders">
+                                Ver todos
+                            </button>
+
+                        </div>
+
+
+                        <div id="recent-orders" class="recent-orders">
+                            <div class="table-loading">
+                                Carregando pedidos...
+                            </div>
+                        </div>
+
+                    </section>
+
+
+                    <!-- Resumo da loja -->
+
+                    <section class="admin-card">
+
+                        <div class="card-header">
+
+                            <div>
+
+                                <span class="card-kicker">
+                                    CATÁLOGO
+                                </span>
+
+                                <h3>
+                                    Resumo da loja
+                                </h3>
+
+                            </div>
+
+                        </div>
+
+
+                        <div class="summary-list">
+
+                            <div class="summary-row">
+
+                                <span>
+                                    Produtos ativos
+                                </span>
+
+                                <strong id="summary-active-products">
+                                    0
+                                </strong>
+
+                            </div>
+
+
+                            <div class="summary-row">
+
+                                <span>
+                                    Produtos inativos
+                                </span>
+
+                                <strong id="summary-inactive-products">
+                                    0
+                                </strong>
+
+                            </div>
+
+
+                            <div class="summary-row">
+
+                                <span>
+                                    Pedidos pendentes
+                                </span>
+
+                                <strong id="summary-pending-orders">
+                                    0
+                                </strong>
+
+                            </div>
+
+
+                            <div class="summary-row">
+
+                                <span>
+                                    Pedidos pagos
+                                </span>
+
+                                <strong id="summary-paid-orders">
+                                    0
+                                </strong>
+
+                            </div>
+
+
+                            <div class="summary-row">
+
+                                <span>
+                                    Pedidos enviados
+                                </span>
+
+                                <strong id="summary-shipped-orders">
+                                    0
+                                </strong>
+
+                            </div>
+
+                        </div>
+
+                    </section>
+
+                </div>
+
+
+                <!-- =================================================
+                     ACESSO RÁPIDO
+                     ================================================= -->
+
+                <section class="quick-actions">
+
+                    <div class="section-heading">
+
+                        <div>
+
+                            <span class="section-kicker">
+                                ATALHOS
+                            </span>
+
+                            <h2>
+                                Acesso rápido
+                            </h2>
+
+                        </div>
+
+                    </div>
+
+
+                    <div class="quick-actions-grid">
+
+                        <button type="button" class="quick-action" data-section-link="products">
+
+                            <span class="quick-action-icon">
+                                +
+                            </span>
+
+                            <span>
+
+                                <strong>
+                                    Novo produto
+                                </strong>
+
+                                <small>
+                                    Adicionar item ao catálogo
+                                </small>
+
+                            </span>
+
+                            <span class="quick-arrow">
+                                →
+                            </span>
+
+                        </button>
+
+
+                        <button type="button" class="quick-action" data-section-link="orders">
+
+                            <span class="quick-action-icon">
+                                #
+                            </span>
+
+                            <span>
+
+                                <strong>
+                                    Pedidos
+                                </strong>
+
+                                <small>
+                                    Acompanhar vendas
+                                </small>
+
+                            </span>
+
+                            <span class="quick-arrow">
+                                →
+                            </span>
+
+                        </button>
+
+
+                        <button type="button" class="quick-action" data-section-link="customers">
+
+                            <span class="quick-action-icon">
+                                ♙
+                            </span>
+
+                            <span>
+
+                                <strong>
+                                    Clientes
+                                </strong>
+
+                                <small>
+                                    Consultar compradores
+                                </small>
+
+                            </span>
+
+                            <span class="quick-arrow">
+                                →
+                            </span>
+
+                        </button>
+
+
+                        <button type="button" class="quick-action" data-section-link="coupons">
+
+                            <span class="quick-action-icon">
+                                %
+                            </span>
+
+                            <span>
+
+                                <strong>
+                                    Cupons
+                                </strong>
+
+                                <small>
+                                    Gerenciar descontos
+                                </small>
+
+                            </span>
+
+                            <span class="quick-arrow">
+                                →
+                            </span>
+
+                        </button>
+
+                    </div>
+
+                </section>
+
+            </section>
+
+
+            <!-- =================================================
+                 PRODUTOS
+                 ================================================= -->
+
+            <section id="section-products" class="admin-section" data-section-content="products" hidden>
+
+                <div class="section-intro">
+
+                    <div>
+
+                        <span class="section-kicker">
+                            CATÁLOGO
+                        </span>
+
+                        <h2>
+                            Produtos
+                        </h2>
+
+                        <p>
+                            Gerencie os produtos exibidos na loja.
+                        </p>
+
+                    </div>
+
+                    <button type="button" class="primary-button" id="new-product-button">
+                        + Novo produto
+                    </button>
+
+                </div>
+
+
+                <div class="admin-card products-card">
+
+                    <div class="products-toolbar">
+
+                        <div class="products-toolbar-info">
+
+                            <span class="card-kicker">
+                                CATÁLOGO
+                            </span>
+
+                            <h3>
+                                Produtos cadastrados
+                            </h3>
+
+                            <p>
+                                Visualize os produtos atualmente registrados na Olomi.
+                            </p>
+
+                        </div>
+
+                        <div class="products-toolbar-actions">
+
+                            <label class="admin-search" for="products-search">
+                                <span aria-hidden="true">⌕</span>
+
+                                <input type="search" id="products-search" placeholder="Buscar produto..."
+                                    autocomplete="off">
+                            </label>
+
+                            <button type="button" class="secondary-button" id="refresh-products">
+                                ↻ Atualizar
+                            </button>
+
+                        </div>
+
+                    </div>
+
+
+                    <div id="products-loading" class="table-loading" hidden>
+                        Carregando produtos...
+                    </div>
+
+
+                    <div id="products-empty" class="empty-table" hidden>
+                        Nenhum produto cadastrado.
+                    </div>
+
+
+                    <div id="products-table-wrapper" class="admin-table-wrapper" hidden>
+
+                        <table class="admin-table">
+
+                            <thead>
+
+                                <tr>
+
+                                    <th>
+                                        Produto
+                                    </th>
+
+                                    <th>
+                                        Categoria
+                                    </th>
+
+                                    <th>
+                                        Preço
+                                    </th>
+
+                                    <th>
+                                        Estoque
+                                    </th>
+
+                                    <th>
+                                        Ações
+                                    </th>
+
+                                </tr>
+
+                            </thead>
+
+                            <tbody id="products-table-body">
+                            </tbody>
+
+                        </table>
+
+                    </div>
+                    <div id="product-editor" class="admin-card product-editor" hidden>
+                        <div class="product-editor-header">
+
+                            <div>
+                                <span class="card-kicker">
+                                    CATÁLOGO
+                                </span>
+
+                                <h3 id="product-editor-title">
+                                    Editar produto
+                                </h3>
+
+                                <p>
+                                    Atualize as informações do produto selecionado.
+                                </p>
+                            </div>
+
+                            <button type="button" class="secondary-button" id="cancel-product-edit">
+                                Cancelar
+                            </button>
+
+                        </div>
+
+                        <form id="product-form" class="product-form">
+
+                            <input type="hidden" id="product-id">
+
+                            <div class="product-form-grid">
+
+                                <div class="form-field">
+                                    <label for="product-name">
+                                        Nome do produto
+                                    </label>
+
+                                    <input type="text" id="product-name" required>
+                                </div>
+
+                                <div class="form-field">
+                                    <label for="product-category">
+                                        Categoria
+                                    </label>
+
+                                    <input type="text" id="product-category" required>
+                                </div>
+
+                                <div class="form-field">
+                                    <label for="product-price">
+                                        Preço
+                                    </label>
+
+                                    <input type="number" id="product-price" min="0" step="0.01" required>
+                                </div>
+
+                                <div class="form-field">
+                                    <label for="product-promotional-price">
+                                        Preço promocional
+                                    </label>
+
+                                    <input type="number" id="product-promotional-price" min="0" step="0.01">
+                                </div>
+
+                                <div class="form-field">
+                                    <label for="product-stock">
+                                        Estoque
+                                    </label>
+
+                                    <input type="number" id="product-stock" min="0" step="1" required>
+                                </div>
+
+                                <div class="form-field">
+                                    <label for="product-weight">
+                                        Peso (g)
+                                    </label>
+
+                                    <input type="number" id="product-weight" min="0" step="0.01">
+                                </div>
+
+                                <div class="form-field">
+                                    <label for="product-length">
+                                        Comprimento (cm)
+                                    </label>
+
+                                    <input type="number" id="product-length" min="0" step="0.01">
+                                </div>
+
+                                <div class="form-field">
+                                    <label for="product-width">
+                                        Largura (cm)
+                                    </label>
+
+                                    <input type="number" id="product-width" min="0" step="0.01">
+                                </div>
+
+                                <div class="form-field">
+                                    <label for="product-height">
+                                        Altura (cm)
+                                    </label>
+
+                                    <input type="number" id="product-height" min="0" step="0.01">
+                                </div>
+
+                                <div class="form-field form-field-full">
+                                    <label for="product-description">
+                                        Descrição
+                                    </label>
+
+                                    <textarea id="product-description" rows="5"></textarea>
+                                </div>
+
+                                <div class="form-field form-field-full product-images-field">
+
+                                    <label for="product-images">
+                                        Imagens do produto
+                                    </label>
+
+                                    <input type="file" id="product-images" accept="image/*" multiple>
+
+                                    <small>
+                                        Selecione uma ou mais imagens. Limite de 10 MB por arquivo.
+                                    </small>
+
+                                    <div id="product-current-images" class="product-images-preview"></div>
+
+                                    <div id="product-images-preview" class="product-images-preview"></div>
+
+                                </div>
+
+                            </div>
+
+                            <div class="product-form-actions">
+
+                                <button type="submit" class="primary-button" id="save-product">
+                                    Salvar alterações
+                                </button>
+
+                            </div>
+
+                        </form>
+                    </div>
+
+                </div>
+
+            </section>
+
+
+            <!-- =================================================
+                 PEDIDOS
+                 ================================================= -->
+
+            <section id="section-orders" class="admin-section" data-section-content="orders" hidden>
+
+                <div class="section-intro">
+
+                    <div>
+
+                        <span class="section-kicker">
+                            VENDAS
+                        </span>
+
+                        <h2>
+                            Pedidos
+                        </h2>
+
+                        <p>
+                            Consulte e acompanhe os pedidos da loja.
+                        </p>
+
+                    </div>
+
+                </div>
+
+
+                <div class="admin-card orders-card">
+
+                    <div class="orders-toolbar">
+
+                        <div class="orders-toolbar-info">
+
+                            <span class="card-kicker">
+                                VENDAS
+                            </span>
+
+                            <h3>
+                                Pedidos registrados
+                            </h3>
+
+                            <p>
+                                Consulte os pedidos realizados na Olomi.
+                            </p>
+
+                        </div>
+
+                        <div class="orders-toolbar-actions">
+
+                            <label class="admin-search" for="orders-search">
+                                <span aria-hidden="true">⌕</span>
+
+                                <input type="search" id="orders-search" placeholder="Buscar pedido ou cliente..."
+                                    autocomplete="off">
+                            </label>
+
+                            <button type="button" class="secondary-button" id="refresh-orders">
+                                ↻ Atualizar
+                            </button>
+
+                        </div>
+
+                    </div>
+
+
+                    <div id="orders-loading" class="table-loading" hidden>
+                        Carregando pedidos...
+                    </div>
+
+
+                    <div id="orders-empty" class="empty-table" hidden>
+                        Nenhum pedido encontrado.
+                    </div>
+
+
+                    <div id="orders-table-wrapper" class="admin-table-wrapper" hidden>
+
+                        <table class="admin-table">
+
+                            <thead>
+
+                                <tr>
+
+                                    <th>
+                                        Pedido
+                                    </th>
+
+                                    <th>
+                                        Cliente
+                                    </th>
+
+                                    <th>
+                                        Data
+                                    </th>
+
+                                    <th>
+                                        Total
+                                    </th>
+
+                                    <th>
+                                        Status
+                                    </th>
+
+                                    <th>
+                                        Ações
+                                    </th>
+
+                                </tr>
+
+                            </thead>
+
+                            <tbody id="orders-table-body">
+                            </tbody>
+
+                        </table>
+
+                    </div>
+
+                </div>
+
+                <div id="order-details" class="admin-card order-details-card" hidden>
+
+                    <div class="order-details-header">
+
+                        <div>
+
+                            <span class="card-kicker">
+                                PEDIDO
+                            </span>
+
+                            <h3 id="order-details-title">
+                                Detalhes do pedido
+                            </h3>
+
+                            <p id="order-details-date">
+                                —
+                            </p>
+
+                        </div>
+
+
+                        <button type="button" class="secondary-button" id="close-order-details">
+                            Fechar
+                        </button>
+
+                    </div>
+
+
+                    <div id="order-details-content" class="order-details-content">
+
+                        <div class="order-status-editor">
+
+                            <div class="order-status-editor-info">
+
+                                <span class="card-kicker">
+                                    STATUS DO PEDIDO
+                                </span>
+
+                                <strong>
+                                    Atualize a situação deste pedido.
+                                </strong>
+
+                            </div>
+
+
+                            <div class="order-status-editor-actions">
+
+                                <label class="order-status-select" for="order-status-select">
+
+                                    <span class="sr-only">
+                                        Status do pedido
+                                    </span>
+
+                                    <select id="order-status-select">
+
+                                        <option value="pending">
+                                            Pendente
+                                        </option>
+
+                                        <option value="paid">
+                                            Pago
+                                        </option>
+
+                                        <option value="shipped">
+                                            Enviado
+                                        </option>
+
+                                        <option value="cancelled">
+                                            Cancelado
+                                        </option>
+
+                                    </select>
+
+                                </label>
+
+
+                                <button type="button" class="primary-button" id="save-order-status">
+                                    Salvar status
+                                </button>
+
+                            </div>
+
+                        </div>
+
+
+                        <div id="order-details-body">
+
+                            <div class="table-loading">
+                                Carregando detalhes do pedido...
+                            </div>
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+            </section>
+
+
+            <!-- =================================================
+                 CLIENTES
+                 ================================================= -->
+
+            <section id="section-customers" class="admin-section" data-section-content="customers" hidden>
+
+                <div class="section-intro">
+
+                    <div>
+
+                        <span class="section-kicker">
+                            CRM
+                        </span>
+
+                        <h2>
+                            Clientes
+                        </h2>
+
+                        <p>
+                            Consulte os clientes cadastrados na Olomi.
+                        </p>
+
+                    </div>
+
+                </div>
+
+
+                <div class="admin-card customers-card">
+
+                    <div class="customers-toolbar">
+
+                        <div class="customers-toolbar-info">
+
+                            <span class="card-kicker">
+                                CLIENTES
+                            </span>
+
+                            <h3>
+                                Clientes cadastrados
+                            </h3>
+
+                            <p>
+                                Consulte os dados de contato e endereço dos clientes.
+                            </p>
+
+                        </div>
+
+
+                        <div class="customers-toolbar-actions">
+
+                            <label class="admin-search" for="customers-search">
+
+                                <span aria-hidden="true">
+                                    ⌕
+                                </span>
+
+                                <input type="search" id="customers-search" placeholder="Buscar cliente..."
+                                    autocomplete="off">
+
+                            </label>
+
+
+                            <button type="button" class="secondary-button" id="refresh-customers">
+                                ↻ Atualizar
+                            </button>
+
+                        </div>
+
+                    </div>
+
+
+                    <div id="customers-loading" class="table-loading" hidden>
+                        Carregando clientes...
+                    </div>
+
+
+                    <div id="customers-empty" class="empty-table" hidden>
+                        Nenhum cliente encontrado.
+                    </div>
+
+
+                    <div id="customers-table-wrapper" class="admin-table-wrapper" hidden>
+
+                        <table class="admin-table">
+
+                            <thead>
+
+                                <tr>
+
+                                    <th>
+                                        Cliente
+                                    </th>
+
+                                    <th>
+                                        E-mail
+                                    </th>
+
+                                    <th>
+                                        Telefone
+                                    </th>
+
+                                    <th>
+                                        Cidade / UF
+                                    </th>
+
+                                    <th>
+                                        Ações
+                                    </th>
+
+                                </tr>
+
+                            </thead>
+
+
+                            <tbody id="customers-table-body">
+                            </tbody>
+
+                        </table>
+
+                    </div>
+
+                </div>
+
+
+                <!-- =================================================
+                     DETALHES DO CLIENTE
+                     ================================================= -->
+
+                <div id="customer-details" class="admin-card customer-details-card" hidden>
+
+                    <div class="customer-details-header">
+
+                        <div>
+
+                            <span class="card-kicker">
+                                CLIENTE
+                            </span>
+
+                            <h3 id="customer-details-name">
+                                Cliente
+                            </h3>
+
+                            <p id="customer-details-email">
+                                —
+                            </p>
+
+                        </div>
+
+
+                        <button type="button" class="secondary-button" id="close-customer-details">
+                            Fechar
+                        </button>
+
+                    </div>
+
+
+                    <div id="customer-details-body" class="customer-details-body">
+                    </div>
+
+                </div>
+
+            </section>
+
+
+            <!-- =================================================
+                 CUPONS
+                 ================================================= -->
+
+            <section id="section-coupons" class="admin-section" data-section-content="coupons" hidden>
+
+                <div class="section-intro">
+
+                    <div>
+
+                        <span class="section-kicker">
+                            DESCONTOS
+                        </span>
+
+                        <h2>
+                            Cupons
+                        </h2>
+
+                        <p>
+                            Gerencie os cupons promocionais da loja.
+                        </p>
+
+                    </div>
+
+                </div>
+
+
+                <!-- =================================================
+                     LISTAGEM
+                     ================================================= -->
+
+                <div class="admin-card coupons-card">
+
+                    <div class="coupons-toolbar">
+
+                        <div class="coupons-toolbar-info">
+
+                            <span class="card-kicker">
+                                PROMOÇÕES
+                            </span>
+
+                            <h3>
+                                Cupons cadastrados
+                            </h3>
+
+                            <p>
+                                Crie e gerencie códigos promocionais para os clientes.
+                            </p>
+
+                        </div>
+
+
+                        <div class="coupons-toolbar-actions">
+
+                            <label class="admin-search" for="coupons-search">
+
+                                <span aria-hidden="true">
+                                    ⌕
+                                </span>
+
+                                <input type="search" id="coupons-search" placeholder="Buscar cupom..."
+                                    autocomplete="off">
+
+                            </label>
+
+
+                            <button type="button" class="secondary-button" id="refresh-coupons">
+                                ↻ Atualizar
+                            </button>
+
+
+                            <button type="button" class="primary-button" id="new-coupon-button">
+                                + Novo cupom
+                            </button>
+
+                        </div>
+
+                    </div>
+
+
+                    <!-- =================================================
+                         INDICADORES
+                         ================================================= -->
+
+                    <div class="coupon-summary">
+
+                        <div class="coupon-summary-item">
+
+                            <span>
+                                Total
+                            </span>
+
+                            <strong id="coupons-total">
+                                0
+                            </strong>
+
+                        </div>
+
+
+                        <div class="coupon-summary-item">
+
+                            <span>
+                                Ativos
+                            </span>
+
+                            <strong id="coupons-active">
+                                0
+                            </strong>
+
+                        </div>
+
+
+                        <div class="coupon-summary-item">
+
+                            <span>
+                                Inativos
+                            </span>
+
+                            <strong id="coupons-inactive">
+                                0
+                            </strong>
+
+                        </div>
+
+                    </div>
+
+
+                    <div id="coupons-loading" class="table-loading" hidden>
+                        Carregando cupons...
+                    </div>
+
+
+                    <div id="coupons-empty" class="empty-table" hidden>
+                        Nenhum cupom cadastrado.
+                    </div>
+
+
+                    <div id="coupons-table-wrapper" class="admin-table-wrapper" hidden>
+
+                        <table class="admin-table">
+
+                            <thead>
+
+                                <tr>
+
+                                    <th>
+                                        Código
+                                    </th>
+
+                                    <th>
+                                        Desconto
+                                    </th>
+
+                                    <th>
+                                        Valor mínimo
+                                    </th>
+
+                                    <th>
+                                        Uso
+                                    </th>
+
+                                    <th>
+                                        Status
+                                    </th>
+
+                                    <th>
+                                        Ações
+                                    </th>
+
+                                </tr>
+
+                            </thead>
+
+
+                            <tbody id="coupons-table-body">
+                            </tbody>
+
+                        </table>
+
+                    </div>
+
+                </div>
+
+
+                <!-- =================================================
+                     EDITOR
+                     ================================================= -->
+
+                <div id="coupon-editor" class="admin-card coupon-editor" hidden>
+
+                    <div class="coupon-editor-header">
+
+                        <div>
+
+                            <span class="card-kicker">
+                                CUPOM
+                            </span>
+
+                            <h3 id="coupon-editor-title">
+                                Novo cupom
+                            </h3>
+
+                            <p>
+                                Configure as regras de utilização do cupom.
+                            </p>
+
+                        </div>
+
+
+                        <button type="button" class="secondary-button" id="cancel-coupon-edit">
+                            Cancelar
+                        </button>
+
+                    </div>
+
+
+                    <form id="coupon-form" class="coupon-form">
+
+                        <input type="hidden" id="coupon-original-code">
+
+
+                        <div class="coupon-form-grid">
+
+                            <div class="form-field">
+
+                                <label for="coupon-code">
+                                    Código
+                                </label>
+
+                                <input type="text" id="coupon-code" maxlength="30" placeholder="EX.: OLOMI10" required>
+
+                                <small>
+                                    O código será salvo em letras maiúsculas.
+                                </small>
+
+                            </div>
+
+
+                            <div class="form-field">
+
+                                <label for="coupon-type">
+                                    Tipo de desconto
+                                </label>
+
+                                <select id="coupon-type" required>
+
+                                    <option value="percentual">
+                                        Percentual (%)
+                                    </option>
+
+                                    <option value="fixo">
+                                        Valor fixo (R$)
+                                    </option>
+
+                                </select>
+
+                            </div>
+
+
+                            <div class="form-field">
+
+                                <label for="coupon-value">
+                                    Valor do desconto
+                                </label>
+
+                                <input type="number" id="coupon-value" min="0" step="0.01" required>
+
+                            </div>
+
+
+                            <div class="form-field">
+
+                                <label for="coupon-minimum">
+                                    Valor mínimo do pedido
+                                </label>
+
+                                <input type="number" id="coupon-minimum" min="0" step="0.01" value="0" required>
+
+                            </div>
+
+
+                            <div class="form-field">
+
+                                <label for="coupon-limit">
+                                    Limite de usos
+                                </label>
+
+                                <input type="number" id="coupon-limit" min="1" step="1" value="1" required>
+
+                            </div>
+
+
+                            <div class="form-field">
+
+                                <label for="coupon-status">
+                                    Status
+                                </label>
+
+                                <select id="coupon-status">
+
+                                    <option value="true">
+                                        Ativo
+                                    </option>
+
+                                    <option value="false">
+                                        Inativo
+                                    </option>
+
+                                </select>
+
+                            </div>
+
+                        </div>
+
+
+                        <div class="coupon-form-actions">
+
+                            <button type="submit" class="primary-button" id="save-coupon">
+                                Salvar cupom
+                            </button>
+
+                        </div>
+
+                    </form>
+
+                </div>
+
+            </section>
+
+
+            <!-- =================================================
+                 CONFIGURAÇÕES
+                 ================================================= -->
+
+            <section id="section-settings" class="admin-section" data-section-content="settings" hidden>
+                <section id="section-settings" class="admin-section" data-section-content="settings" hidden>
+
+                    <div class="section-intro">
+
+                        <div>
+
+                            <span class="section-kicker">
+                                SISTEMA
+                            </span>
+
+                            <h2>
+                                Configurações
+                            </h2>
+
+                            <p>
+                                Gerencie as preferências do painel administrativo.
+                            </p>
+
+                        </div>
+
+                    </div>
+
+
+                    <div class="admin-card settings-card">
+
+                        <div class="settings-card-header">
+
+                            <div class="settings-card-icon">
+                                🔔
+                            </div>
+
+                            <div>
+
+                                <span class="card-kicker">
+                                    NOTIFICAÇÕES
+                                </span>
+
+                                <h3>
+                                    Notificações de pedidos
+                                </h3>
+
+                                <p>
+                                    Receba um aviso quando um novo pedido for realizado na Olomi.
+                                </p>
+
+                            </div>
+
+                        </div>
+
+
+                        <div class="settings-card-body">
+
+                            <div class="settings-status">
+
+                                <div>
+
+                                    <strong id="notification-status-title">
+                                        Notificações desativadas
+                                    </strong>
+
+                                    <p id="notification-status-description">
+                                        Ative as notificações para receber avisos de novos pedidos
+                                        mesmo quando o painel não estiver aberto.
+                                    </p>
+
+                                </div>
+
+                                <span id="notification-status-badge" class="status-badge status-inactive">
+                                    Desativadas
+                                </span>
+
+                            </div>
+
+
+                            <div class="settings-info">
+
+                                <div class="settings-info-item">
+
+                                    <span class="settings-info-icon">
+                                        #
+                                    </span>
+
+                                    <div>
+
+                                        <strong>
+                                            Novos pedidos
+                                        </strong>
+
+                                        <p>
+                                            Você receberá uma notificação quando um novo pedido
+                                            for registrado.
+                                        </p>
+
+                                    </div>
+
+                                </div>
+
+
+                                <div class="settings-info-item">
+
+                                    <span class="settings-info-icon">
+                                        ↗
+                                    </span>
+
+                                    <div>
+
+                                        <strong>
+                                            Acesso rápido
+                                        </strong>
+
+                                        <p>
+                                            Ao tocar na notificação, o painel administrativo será aberto
+                                            diretamente.
+                                        </p>
+
+                                    </div>
+
+                                </div>
+
+                            </div>
+
+
+                            <div class="settings-actions">
+
+                                <button type="button" id="enable-notifications-button" class="primary-button">
+                                    Ativar notificações
+                                </button>
+
+                            </div>
+
+                        </div>
+
+                    </div>
+
+
+                    <div class="admin-card settings-card settings-card-secondary">
+
+                        <div class="settings-card-header">
+
+                            <div class="settings-card-icon">
+                                ⚙
+                            </div>
+
+                            <div>
+
+                                <span class="card-kicker">
+                                    SISTEMA
+                                </span>
+
+                                <h3>
+                                    Outras configurações
+                                </h3>
+
+                                <p>
+                                    Novas preferências administrativas serão adicionadas aqui conforme
+                                    o sistema evoluir.
+                                </p>
+
+                            </div>
+
+                        </div>
+
+                    </div>
+
+                </section>
+
+        </main>
+
+    </div>
+
+
+    <!-- =====================================================
+         ACESSO NEGADO
+         ===================================================== -->
+
+    <div id="access-denied" class="access-denied" hidden>
+
+        <div class="access-denied-card">
+
+            <div class="access-denied-icon">
+                !
+            </div>
+
+            <span class="section-kicker">
+                ACESSO RESTRITO
+            </span>
+
+            <h1>
+                Área administrativa
+            </h1>
+
+            <p>
+                Você não possui permissão para acessar
+                o painel administrativo da Olomi.
+            </p>
+
+            <div class="access-denied-actions">
+
+                <a href="index.html" class="primary-button">
+                    Voltar para a loja
+                </a>
+
+                <button type="button" id="denied-logout" class="secondary-button">
+                    Sair da conta
+                </button>
+
+            </div>
+
+        </div>
+
+    </div>
+
+</body>
+
+</html>
