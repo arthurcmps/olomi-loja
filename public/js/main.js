@@ -127,7 +127,7 @@ function injectHeaderAndFooter() {
                         alt="Olomi"
                         class="footer-logo"
                     >
-
+                    <br><br>
                     <p>
                         Artigos africanos e religiosos
                     </p>
