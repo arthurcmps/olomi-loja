@@ -2723,6 +2723,8 @@ if (closeCustomerDetailsEl) {
                 customerDetailsEl.hidden = true;
             }
 
+            document.body.classList.remove('customer-modal-open');
+
         }
     );
 
@@ -2925,6 +2927,8 @@ if (cancelCouponEditEl) {
             if (couponEditorEl) {
                 couponEditorEl.hidden = true;
             }
+
+            document.body.classList.remove('coupon-modal-open');
 
             if (couponFormEl) {
                 couponFormEl.reset();
@@ -5322,12 +5326,7 @@ function openCustomerDetails(customerId) {
 
 
     customerDetailsEl.hidden = false;
-
-
-    customerDetailsEl.scrollIntoView({
-        behavior: 'smooth',
-        block: 'start'
-    });
+    document.body.classList.add('customer-modal-open');
 
 }
 
@@ -5351,6 +5350,8 @@ async function loadCoupons() {
     if (couponEditorEl) {
         couponEditorEl.hidden = true;
     }
+
+    document.body.classList.remove('coupon-modal-open');
 
 
     if (couponsLoadingEl) {
@@ -5853,12 +5854,7 @@ function openNewCouponEditor() {
 
 
     couponEditorEl.hidden = false;
-
-
-    couponEditorEl.scrollIntoView({
-        behavior: 'smooth',
-        block: 'start'
-    });
+    document.body.classList.add('coupon-modal-open');
 
 }
 
@@ -5977,12 +5973,7 @@ function openCouponEditor(couponId) {
 
 
     couponEditorEl.hidden = false;
-
-
-    couponEditorEl.scrollIntoView({
-        behavior: 'smooth',
-        block: 'start'
-    });
+    document.body.classList.add('coupon-modal-open');
 
 }
 
@@ -6238,6 +6229,8 @@ async function saveCouponChanges() {
         if (couponEditorEl) {
             couponEditorEl.hidden = true;
         }
+
+        document.body.classList.remove('coupon-modal-open');
 
 
         if (couponFormEl) {
