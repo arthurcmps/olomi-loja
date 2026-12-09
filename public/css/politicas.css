@@ -1,0 +1,126 @@
+/* =========================================================
+   POLÍTICAS E TERMOS
+   ========================================================= */
+
+.legal-page {
+    max-width: 860px;
+    margin: 0 auto;
+    padding: 130px 22px 80px;
+    color: var(--olomi-text, #2b211c);
+    font-family: var(--font-body, 'Inter', sans-serif);
+    line-height: 1.7;
+}
+
+.legal-hero {
+    margin-bottom: 40px;
+    padding-bottom: 28px;
+    border-bottom: 1px solid var(--olomi-border, rgba(53, 19, 19, 0.13));
+}
+
+.legal-eyebrow {
+    display: block;
+    margin-bottom: 10px;
+    color: var(--olomi-accent, #c56a18);
+    font: 800 11px/1 var(--font-ui, 'Manrope', sans-serif);
+    letter-spacing: 0.13em;
+    text-transform: uppercase;
+}
+
+.legal-hero h1 {
+    margin: 0 0 8px;
+    color: var(--olomi-wine, #351313);
+    font-family: var(--font-display, Georgia, serif);
+    font-size: clamp(34px, 6vw, 52px);
+    font-weight: 400;
+    line-height: 1.1;
+}
+
+.legal-hero > p {
+    margin: 0;
+    color: var(--olomi-muted, #74685f);
+    font-size: 14px;
+}
+
+.legal-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 22px;
+}
+
+.legal-nav a {
+    padding: 9px 16px;
+    border: 1px solid var(--olomi-border, rgba(53, 19, 19, 0.13));
+    border-radius: 999px;
+    background: var(--olomi-paper, #fffaf1);
+    color: var(--olomi-wine, #351313);
+    font: 700 12px/1 var(--font-ui, 'Manrope', sans-serif);
+    text-decoration: none;
+}
+
+.legal-nav a:hover {
+    border-color: var(--olomi-accent, #c56a18);
+    color: var(--olomi-accent, #c56a18);
+}
+
+.legal-section {
+    margin-bottom: 48px;
+    scroll-margin-top: 110px;
+}
+
+.legal-section h2 {
+    margin: 0 0 14px;
+    color: var(--olomi-wine, #351313);
+    font-family: var(--font-display, Georgia, serif);
+    font-size: clamp(26px, 4vw, 34px);
+    font-weight: 400;
+    line-height: 1.2;
+}
+
+.legal-section h3 {
+    margin: 26px 0 8px;
+    color: var(--olomi-wine, #351313);
+    font: 800 15px/1.4 var(--font-ui, 'Manrope', sans-serif);
+}
+
+.legal-section p,
+.legal-section li {
+    font-size: 15px;
+    overflow-wrap: anywhere;
+}
+
+.legal-section p {
+    margin: 0 0 12px;
+}
+
+.legal-section ul,
+.legal-section ol {
+    margin: 0 0 12px;
+    padding-left: 22px;
+}
+
+.legal-section li {
+    margin-bottom: 6px;
+}
+
+.legal-section a {
+    color: var(--olomi-accent, #c56a18);
+    font-weight: 600;
+}
+
+/* Marca campos que ainda precisam ser preenchidos antes de publicar */
+.preencher {
+    padding: 1px 6px;
+    border-radius: 6px;
+    background: #fff3b0;
+    color: #5a4300;
+    font-weight: 700;
+}
+
+@media (max-width: 720px) {
+
+    .legal-page {
+        padding: 110px 16px 60px;
+    }
+
+}

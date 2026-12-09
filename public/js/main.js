@@ -155,6 +155,18 @@ function injectHeaderAndFooter() {
                         Sobre nós
                     </a>
 
+                    <a href="politicas.html#privacidade">
+                        Política de privacidade
+                    </a>
+
+                    <a href="politicas.html#termos">
+                        Termos de uso e compra
+                    </a>
+
+                    <a href="politicas.html#trocas">
+                        Trocas e devoluções
+                    </a>
+
                     <a href="minha-conta.html">
                         Minha conta
                     </a>
