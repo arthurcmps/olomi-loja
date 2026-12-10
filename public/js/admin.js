@@ -3799,29 +3799,29 @@ function openOrderDetails(orderId) {
 
 }
 
+
 function getAllowedOrderStatusTransitions(currentStatus) {
 
     const transitions = {
         /*
-         * O pagamento NÃO pode ser alterado
-         * manualmente pelo administrador.
-         *
-         * O status "paid" é definido pelo
-         * backend após a confirmação do
-         * pagamento.
+         * Pedido pendente pode ser cancelado.
+         * A liberação das reservas continua
+         * sob responsabilidade da reconciliação.
          */
         pending: [
             'cancelled'
         ],
 
         /*
-         * Depois que o pagamento foi confirmado,
-         * o administrador pode enviar ou cancelar
-         * o pedido.
+         * Pedido pago não pode ser cancelado
+         * diretamente pelo painel.
+         *
+         * O cancelamento de pedidos pagos
+         * dependerá de um fluxo próprio de
+         * estorno e tratamento do estoque.
          */
         paid: [
-            'shipped',
-            'cancelled'
+            'shipped'
         ],
 
         /*
@@ -3838,6 +3838,7 @@ function getAllowedOrderStatusTransitions(currentStatus) {
 
     return transitions[currentStatus] || [];
 }
+
 
 function updateOrderStatusOptions(currentStatus) {
 

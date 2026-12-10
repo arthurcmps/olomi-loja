@@ -50,6 +50,7 @@ service cloud.firestore {
    * A confirmação de pagamento é feita
    * exclusivamente pelo backend.
    */
+
   allow update: if isAdmin() &&
     (
       request.resource.data.status == resource.data.status ||
@@ -59,12 +60,10 @@ service cloud.firestore {
       ) ||
       (
         resource.data.status == 'paid' &&
-        (
-          request.resource.data.status == 'shipped' ||
-          request.resource.data.status == 'cancelled'
-        )
+        request.resource.data.status == 'shipped'
       )
     );
+
 
   allow create, delete: if isAdmin();
 }

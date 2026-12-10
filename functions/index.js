@@ -251,9 +251,21 @@ async function releaseOrderReservation(
 // CONFIRMA PAGAMENTO E CONSOME A RESERVA
 // ============================================================
 
+
 async function settleApprovedOrder(orderId, paymentInfo) {
     const db = getFirestore();
     const orderRef = db.collection("orders").doc(orderId);
+
+    const incomingPaymentId = String(
+        paymentInfo?.id ?? ""
+    ).trim();
+
+    if (!incomingPaymentId) {
+        return {
+            settled: false,
+            reason: "invalid_payment_id",
+        };
+    }
 
     return db.runTransaction(async (transaction) => {
         const orderDoc = await transaction.get(orderRef);
@@ -267,19 +279,81 @@ async function settleApprovedOrder(orderId, paymentInfo) {
 
         const order = orderDoc.data();
 
-        // Idempotência: não baixa estoque duas vezes.
-        if (
+        const existingPaymentId = String(
+            order.paymentId ?? ""
+        ).trim();
+
+        const alreadySettled =
             order.status === "paid" &&
-            order.reservation?.status === "consumed"
+            order.reservation?.status === "consumed";
+
+        // Impede que outro pagamento seja associado ao pedido.
+        // Esta verificação acontece dentro da transação.
+        if (
+            existingPaymentId &&
+            existingPaymentId !== incomingPaymentId
         ) {
+            const updates = {
+                receivedPaymentId: incomingPaymentId,
+                receivedPaymentStatus: String(
+                    paymentInfo.status || ""
+                ).toLowerCase(),
+                paymentReviewReason: "different_payment_id",
+                paymentReviewAt: Timestamp.now(),
+            };
+
+            // Nunca altera o estado de um pedido já liquidado.
+            if (!alreadySettled) {
+                updates.status = "payment_review_required";
+
+                if (order.reservation?.status === "active") {
+                    updates["reservation.status"] = "review_required";
+                    updates["reservation.reviewReason"] =
+                        "different_payment_id";
+                    updates["reservation.reviewAt"] = Timestamp.now();
+                }
+            }
+
+            transaction.update(orderRef, updates);
+
+            return {
+                settled: false,
+                reason: "different_payment_id",
+                alreadySettled,
+            };
+        }
+
+        // Um pedido já pago sem paymentId não permite
+        // confirmar a identidade do pagamento recebido.
+        if (alreadySettled && !existingPaymentId) {
+            transaction.update(orderRef, {
+                receivedPaymentId: incomingPaymentId,
+                receivedPaymentStatus: String(
+                    paymentInfo.status || ""
+                ).toLowerCase(),
+                paymentReviewReason:
+                    "payment_id_missing_on_settled_order",
+                paymentReviewAt: Timestamp.now(),
+            });
+
+            return {
+                settled: false,
+                reason: "payment_id_missing_on_settled_order",
+            };
+        }
+
+        // Idempotência: o mesmo pagamento não baixa
+        // o estoque duas vezes.
+        if (alreadySettled) {
             return {
                 settled: true,
                 alreadySettled: true,
             };
         }
 
-        // Pagamento aprovado sem reserva ativa:
-        // não podemos garantir que ainda exista estoque.
+// Pagamento aprovado sem reserva ativa:
+// não podemos garantir que ainda exista estoque.
+
         if (
             order.reservation?.status !== "active" ||
             order.status === "cancelled"
