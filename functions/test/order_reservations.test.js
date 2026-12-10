@@ -5,13 +5,14 @@ const { randomUUID } = require("node:crypto");
 const emulatorAvailable = Boolean(process.env.FIRESTORE_EMULATOR_HOST);
 
 let db;
+let Timestamp;
 let reservationService;
 
 if (emulatorAvailable) {
     const { initializeApp, deleteApp } = require("firebase-admin/app");
     const {
         getFirestore,
-        Timestamp,
+        Timestamp: firestoreTimestamp,
         FieldValue,
     } = require("firebase-admin/firestore");
     const {
@@ -24,6 +25,7 @@ if (emulatorAvailable) {
     );
 
     db = getFirestore(app);
+    Timestamp = firestoreTimestamp;
 
     reservationService = createOrderReservationService({
         getFirestore: () => db,
