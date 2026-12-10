@@ -6,7 +6,8 @@
     "shell": "firebase functions:shell",
     "start": "npm run shell",
     "deploy": "firebase deploy --only functions",
-    "logs": "firebase functions:log"
+    "logs": "firebase functions:log",
+    "test": "node --test"
   },
   "engines": {
     "node": "24"
@@ -19,7 +20,9 @@
     "mercadopago": "^2.13.0"
   },
   "devDependencies": {
-    "firebase-functions-test": "^3.4.1"
+    "firebase-functions-test": "^3.4.1",
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "firebase": "^13.4.0"
   },
   "private": true,
   "overrides": {

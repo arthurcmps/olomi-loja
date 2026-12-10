@@ -71,445 +71,18 @@ function getEffectiveProductPrice(product = {}) {
 // CONTROLE DE RESERVAS DE PEDIDOS
 // ============================================================
 
-function aggregateOrderItems(items) {
-    const quantities = new Map();
-
-    if (!Array.isArray(items) || items.length === 0) {
-        throw new Error("INVALID_ORDER_ITEMS");
-    }
-
-    for (const item of items) {
-        const id = String(item?.id || "").trim();
-        const qty = Number(item?.qty || 0);
-
-        if (
-            !id ||
-            !Number.isInteger(qty) ||
-            qty <= 0
-        ) {
-            throw new Error("INVALID_ORDER_ITEMS");
-        }
-
-        quantities.set(
-            id,
-            (quantities.get(id) || 0) + qty
-        );
-    }
-
-    return Array.from(
-        quantities,
-        ([id, qty]) => ({ id, qty })
-    );
-}
-
-
-// ============================================================
-// LIBERA RESERVA DE ESTOQUE E CUPOM
-// ============================================================
-
-async function releaseOrderReservation(
-    orderId,
-    reason = "payment_not_completed",
-    paymentStatus = null,
-    orderStatus = null
-) {
-    const db = getFirestore();
-    const orderRef = db.collection("orders").doc(orderId);
-
-    return db.runTransaction(async (transaction) => {
-        const orderDoc = await transaction.get(orderRef);
-
-        if (!orderDoc.exists) {
-            return {
-                released: false,
-                reason: "order_not_found",
-            };
-        }
-
-        const order = orderDoc.data();
-
-        // Impede liberação duplicada.
-        if (order.reservation?.status !== "active") {
-            return {
-                released: false,
-                reason: "reservation_not_active",
-            };
-        }
-
-        const items = aggregateOrderItems(order.items);
-
-        const productRefs = items.map((item) =>
-            db.collection("products").doc(item.id)
-        );
-
-        const productDocs = productRefs.length
-            ? await transaction.getAll(...productRefs)
-            : [];
-
-        const couponCode = String(
-            order.cupomUsado || ""
-        ).trim().toUpperCase();
-
-        const couponRef = couponCode
-            ? db.collection("coupons").doc(couponCode)
-            : null;
-
-        const couponDoc = couponRef
-            ? await transaction.get(couponRef)
-            : null;
-
-        // Valida todos os contadores antes de escrever.
-        for (let i = 0; i < productDocs.length; i++) {
-            const productDoc = productDocs[i];
-            const reservedStock = Number(
-                productDoc.data()?.reservedStock || 0
-            );
-
-            if (
-                !productDoc.exists ||
-                !Number.isFinite(reservedStock) ||
-                reservedStock < items[i].qty
-            ) {
-                transaction.update(orderRef, {
-                    "reservation.status": "review_required",
-                    "reservation.reviewReason":
-                        "reserved_stock_inconsistent",
-                    "reservation.reviewAt": Timestamp.now(),
-                });
-
-                return {
-                    released: false,
-                    reason: "reserved_stock_inconsistent",
-                };
-            }
-        }
-
-        if (
-            couponRef &&
-            (
-                !couponDoc?.exists ||
-                !Number.isFinite(
-                    Number(couponDoc.data()?.reservado || 0)
-                ) ||
-                Number(couponDoc.data()?.reservado || 0) < 1
-            )
-        ) {
-            transaction.update(orderRef, {
-                "reservation.status": "review_required",
-                "reservation.reviewReason":
-                    "reserved_coupon_inconsistent",
-                "reservation.reviewAt": Timestamp.now(),
-            });
-
-            return {
-                released: false,
-                reason: "reserved_coupon_inconsistent",
-            };
-        }
-
-        // Libera estoque reservado.
-        for (let i = 0; i < productDocs.length; i++) {
-            transaction.update(productRefs[i], {
-                reservedStock: FieldValue.increment(
-                    -items[i].qty
-                ),
-            });
-        }
-
-        // Libera o uso reservado do cupom.
-        if (couponRef) {
-            transaction.update(couponRef, {
-                reservado: FieldValue.increment(-1),
-            });
-        }
-
-        const orderUpdate = {
-            "reservation.status": "released",
-            "reservation.releasedAt": Timestamp.now(),
-            "reservation.releaseReason": reason,
-        };
-
-        if (orderStatus) {
-            orderUpdate.status = orderStatus;
-        }
-
-        if (paymentStatus) {
-            orderUpdate.paymentStatus = paymentStatus;
-        }
-
-        transaction.update(orderRef, orderUpdate);
-
-        return {
-            released: true,
-            reason,
-        };
-    });
-}
-
-
-// ============================================================
-// CONFIRMA PAGAMENTO E CONSOME A RESERVA
-// ============================================================
-
-
-async function settleApprovedOrder(orderId, paymentInfo) {
-    const db = getFirestore();
-    const orderRef = db.collection("orders").doc(orderId);
-
-    const incomingPaymentId = String(
-        paymentInfo?.id ?? ""
-    ).trim();
-
-    if (!incomingPaymentId) {
-        return {
-            settled: false,
-            reason: "invalid_payment_id",
-        };
-    }
-
-    return db.runTransaction(async (transaction) => {
-        const orderDoc = await transaction.get(orderRef);
-
-        if (!orderDoc.exists) {
-            return {
-                settled: false,
-                reason: "order_not_found",
-            };
-        }
-
-        const order = orderDoc.data();
-
-        const existingPaymentId = String(
-            order.paymentId ?? ""
-        ).trim();
-
-        const alreadySettled =
-            order.status === "paid" &&
-            order.reservation?.status === "consumed";
-
-        // Impede que outro pagamento seja associado ao pedido.
-        // Esta verificação acontece dentro da transação.
-        if (
-            existingPaymentId &&
-            existingPaymentId !== incomingPaymentId
-        ) {
-            const updates = {
-                receivedPaymentId: incomingPaymentId,
-                receivedPaymentStatus: String(
-                    paymentInfo.status || ""
-                ).toLowerCase(),
-                paymentReviewReason: "different_payment_id",
-                paymentReviewAt: Timestamp.now(),
-            };
-
-            // Nunca altera o estado de um pedido já liquidado.
-            if (!alreadySettled) {
-                updates.status = "payment_review_required";
-
-                if (order.reservation?.status === "active") {
-                    updates["reservation.status"] = "review_required";
-                    updates["reservation.reviewReason"] =
-                        "different_payment_id";
-                    updates["reservation.reviewAt"] = Timestamp.now();
-                }
-            }
-
-            transaction.update(orderRef, updates);
-
-            return {
-                settled: false,
-                reason: "different_payment_id",
-                alreadySettled,
-            };
-        }
-
-        // Um pedido já pago sem paymentId não permite
-        // confirmar a identidade do pagamento recebido.
-        if (alreadySettled && !existingPaymentId) {
-            transaction.update(orderRef, {
-                receivedPaymentId: incomingPaymentId,
-                receivedPaymentStatus: String(
-                    paymentInfo.status || ""
-                ).toLowerCase(),
-                paymentReviewReason:
-                    "payment_id_missing_on_settled_order",
-                paymentReviewAt: Timestamp.now(),
-            });
-
-            return {
-                settled: false,
-                reason: "payment_id_missing_on_settled_order",
-            };
-        }
-
-        // Idempotência: o mesmo pagamento não baixa
-        // o estoque duas vezes.
-        if (alreadySettled) {
-            return {
-                settled: true,
-                alreadySettled: true,
-            };
-        }
-
-// Pagamento aprovado sem reserva ativa:
-// não podemos garantir que ainda exista estoque.
-
-        if (
-            order.reservation?.status !== "active" ||
-            order.status === "cancelled"
-        ) {
-            transaction.update(orderRef, {
-                status: "payment_review_required",
-                paymentStatus: "approved",
-                paymentId: String(paymentInfo.id),
-                paymentDetail:
-                    String(paymentInfo.status_detail || ""),
-                paymentReviewReason:
-                    "reservation_not_active",
-                paymentReviewAt: Timestamp.now(),
-            });
-
-            return {
-                settled: false,
-                reason: "reservation_not_active",
-            };
-        }
-
-        const items = aggregateOrderItems(order.items);
-
-        const productRefs = items.map((item) =>
-            db.collection("products").doc(item.id)
-        );
-
-        const productDocs = productRefs.length
-            ? await transaction.getAll(...productRefs)
-            : [];
-
-        const couponCode = String(
-            order.cupomUsado || ""
-        ).trim().toUpperCase();
-
-        const couponRef = couponCode
-            ? db.collection("coupons").doc(couponCode)
-            : null;
-
-        const couponDoc = couponRef
-            ? await transaction.get(couponRef)
-            : null;
-
-        // Confere estoque físico e reservado.
-        for (let i = 0; i < productDocs.length; i++) {
-            const productDoc = productDocs[i];
-
-            if (!productDoc.exists) {
-                transaction.update(orderRef, {
-                    status: "payment_review_required",
-                    paymentStatus: "approved",
-                    paymentId: String(paymentInfo.id),
-                    paymentReviewReason:
-                        "product_not_found",
-                    paymentReviewAt: Timestamp.now(),
-                });
-
-                return {
-                    settled: false,
-                    reason: "product_not_found",
-                };
-            }
-
-            const product = productDoc.data();
-
-            const stock = Number(product.stock || 0);
-            const reservedStock = Number(
-                product.reservedStock || 0
-            );
-
-            if (
-                !Number.isFinite(stock) ||
-                !Number.isFinite(reservedStock) ||
-                stock < items[i].qty ||
-                reservedStock < items[i].qty
-            ) {
-                transaction.update(orderRef, {
-                    status: "payment_review_required",
-                    paymentStatus: "approved",
-                    paymentId: String(paymentInfo.id),
-                    paymentReviewReason:
-                        "insufficient_inventory",
-                    paymentReviewAt: Timestamp.now(),
-                });
-
-                return {
-                    settled: false,
-                    reason: "insufficient_inventory",
-                };
-            }
-        }
-
-        // Confere a reserva do cupom.
-        const reservedCouponUses = couponRef
-            ? Number(couponDoc?.data()?.reservado ?? 0)
-            : 0;
-
-        if (
-            couponRef &&
-            (
-                !couponDoc?.exists ||
-                !Number.isFinite(reservedCouponUses) ||
-                reservedCouponUses < 1
-            )
-        ) {
-            transaction.update(orderRef, {
-                status: "payment_review_required",
-                paymentStatus: "approved",
-                paymentId: String(paymentInfo.id),
-                paymentReviewReason:
-                    "reserved_coupon_inconsistent",
-                paymentReviewAt: Timestamp.now(),
-            });
-
-            return {
-                settled: false,
-                reason: "reserved_coupon_inconsistent",
-            };
-        }
-
-        // Baixa estoque físico e remove a reserva.
-        for (let i = 0; i < productDocs.length; i++) {
-            transaction.update(productRefs[i], {
-                stock: FieldValue.increment(-items[i].qty),
-                reservedStock: FieldValue.increment(-items[i].qty),
-            });
-        }
-
-        // Transforma o cupom reservado em uso confirmado.
-        if (couponRef) {
-            transaction.update(couponRef, {
-                reservado: FieldValue.increment(-1),
-                usado: FieldValue.increment(1),
-            });
-        }
-
-        // Confirma o pedido.
-        transaction.update(orderRef, {
-            status: "paid",
-            paymentStatus: "approved",
-            paymentId: String(paymentInfo.id),
-            paymentDetail:
-                String(paymentInfo.status_detail || ""),
-            paymentUpdatedAt: Timestamp.now(),
-            paidAt: Timestamp.now(),
-
-            "reservation.status": "consumed",
-            "reservation.consumedAt": Timestamp.now(),
-        });
-
-        return {
-            settled: true,
-            alreadySettled: false,
-        };
-    });
-}
+const {
+    createOrderReservationService,
+} = require("./order_reservations");
+
+const {
+    releaseOrderReservation,
+    settleApprovedOrder,
+} = createOrderReservationService({
+    getFirestore,
+    Timestamp,
+    FieldValue,
+});
 
 // ============================================================
 // ATUALIZA METADADOS DO PAGAMENTO SEM SOBRESCREVER O WEBHOOK
@@ -535,8 +108,35 @@ async function updatePaymentMetadataIfUnprocessed(
         if (
             order.status !== "pending" ||
             order.reservation?.status !== "active" ||
-            order.paymentStatus !== "creating"
+            !["creating", "creation_unknown", "pending", "in_process", "authorized"]
+                .includes(String(order.paymentStatus || "").toLowerCase())
         ) {
+            return false;
+        }
+
+        const currentPaymentId = String(order.paymentId ?? "").trim();
+        const incomingPaymentId = String(updates.paymentId ?? "").trim();
+
+        // A resposta tardia do createorder não pode sobrescrever
+        // o ID que um webhook já tenha associado ao pedido.
+        if (
+            currentPaymentId &&
+            incomingPaymentId &&
+            currentPaymentId !== incomingPaymentId
+        ) {
+            transaction.update(orderRef, {
+                status: "payment_review_required",
+                paymentReviewReason: "different_payment_id",
+                paymentReviewAt: Timestamp.now(),
+                receivedPaymentId: incomingPaymentId,
+                receivedPaymentStatus: String(
+                    updates.paymentStatus || ""
+                ).toLowerCase(),
+                "reservation.status": "review_required",
+                "reservation.reviewReason": "different_payment_id",
+                "reservation.reviewAt": Timestamp.now(),
+            });
+
             return false;
         }
 
@@ -1064,10 +664,34 @@ exports.createorder = onCall(
             );
         }
 
+        const checkoutAttemptId = String(
+            request.data?.checkoutAttemptId || ""
+        ).trim().toLowerCase();
+
+        if (
+            !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(
+                checkoutAttemptId
+            )
+        ) {
+            throw new HttpsError(
+                "invalid-argument",
+                "Identificação da tentativa de checkout inválida."
+            );
+        }
+
         const reservationDurationMs = 60 * 60 * 1000;
 
         try {
             const orderRef = db.collection("orders").doc();
+            const userRef = db.collection("users").doc(userId);
+
+            const attemptRef = userRef
+                .collection("checkoutAttempts")
+                .doc(checkoutAttemptId);
+
+            const activeCheckoutRef = userRef
+                .collection("checkoutState")
+                .doc("active");
 
             // ============================================================
             // NORMALIZA E AGRUPA PRODUTOS REPETIDOS
@@ -1118,6 +742,42 @@ exports.createorder = onCall(
                 ? db.collection("coupons").doc(couponCode)
                 : null;
 
+            // O fingerprint vincula a chave à intenção de compra.
+            // O token do cartão nunca é armazenado nem incluído no hash.
+            const fingerprintPayload = {
+                items: normalizedItems
+                    .slice()
+                    .sort((a, b) => a.id.localeCompare(b.id)),
+                customer: {
+                    name: String(customer?.name || "").trim(),
+                    phone: String(customer?.phone || "").trim(),
+                    email: String(customer?.email || "")
+                        .trim()
+                        .toLowerCase(),
+                    address: {
+                        cep: String(customer?.address?.cep || "").trim(),
+                        street: String(customer?.address?.street || "").trim(),
+                        number: String(customer?.address?.number || "").trim(),
+                        complement: String(customer?.address?.complement || "").trim(),
+                        neighborhood: String(customer?.address?.neighborhood || "").trim(),
+                        city: String(customer?.address?.city || "").trim(),
+                        state: String(customer?.address?.state || "").trim(),
+                    },
+                },
+                shipping: {
+                    quoteId,
+                    method: selectedShippingMethod,
+                },
+                couponCode,
+                paymentMethodId,
+                installments: Number(payment?.installments || 1),
+            };
+
+            const attemptFingerprint = crypto
+                .createHash("sha256")
+                .update(JSON.stringify(fingerprintPayload))
+                .digest("hex");
+
             const reservationExpiresAt = Timestamp.fromMillis(
                 Date.now() + reservationDurationMs
             );
@@ -1129,6 +789,20 @@ exports.createorder = onCall(
 
             const orderData = await db.runTransaction(
                 async (transaction) => {
+                    const existingAttempt = await guardCheckoutAttempt(
+                        transaction,
+                        {
+                            attemptRef,
+                            activeCheckoutRef,
+                            attemptFingerprint,
+                            db,
+                        }
+                    );
+
+                    if (existingAttempt) {
+                        return existingAttempt;
+                    }
+
                     const productDocs = await transaction.getAll(
                         ...productRefs
                     );
@@ -1450,6 +1124,7 @@ exports.createorder = onCall(
 
                         status: "pending",
 
+                        checkoutAttemptId,
                         paymentStatus: "creating",
                         paymentId: null,
 
@@ -1470,13 +1145,208 @@ exports.createorder = onCall(
 
                     transaction.set(orderRef, newOrderData);
 
+                    transaction.set(attemptRef, {
+                        orderId: orderRef.id,
+                        fingerprint: attemptFingerprint,
+                        status: "creating",
+                        createdAt: Timestamp.now(),
+                        updatedAt: Timestamp.now(),
+                    });
+
+                    transaction.set(activeCheckoutRef, {
+                        orderId: orderRef.id,
+                        attemptId: checkoutAttemptId,
+                        status: "active",
+                        updatedAt: Timestamp.now(),
+                    });
+
                     return {
+                        reused: false,
+                        orderId: orderRef.id,
                         items: itemsForOrder,
                         total: valorTotalFinal,
                         expiresAt: reservationExpiresAt,
                     };
                 }
             );
+
+            // Repetição da mesma tentativa: recuperar o pagamento existente,
+            // sem chamar Payment.create novamente.
+            if (orderData.reused) {
+                if (!orderData.orderId) {
+                    throw new HttpsError(
+                        "internal",
+                        "A tentativa anterior não possui pedido associado."
+                    );
+                }
+
+                const existingOrderRef = db
+                    .collection("orders")
+                    .doc(orderData.orderId);
+
+                const existingOrderDoc = await existingOrderRef.get();
+
+                if (!existingOrderDoc.exists) {
+                    throw new HttpsError(
+                        "internal",
+                        "O pedido da tentativa anterior não foi encontrado."
+                    );
+                }
+
+                const existingOrder = existingOrderDoc.data();
+                const existingPaymentStatus = String(
+                    existingOrder.paymentStatus || ""
+                ).toLowerCase();
+
+                if (
+                    existingOrder.status === "cancelled" ||
+                    ["rejected", "cancelled"].includes(existingPaymentStatus)
+                ) {
+                    return {
+                        status: "success",
+                        orderId: orderData.orderId,
+                        paymentStatus: existingPaymentStatus || "cancelled",
+                    };
+                }
+
+                if (
+                    existingOrder.status === "paid" &&
+                    existingOrder.reservation?.status === "consumed"
+                ) {
+                    return {
+                        status: "success",
+                        orderId: orderData.orderId,
+                        paymentStatus: "approved",
+                    };
+                }
+
+                try {
+                    const lookup = await getPaymentForReconciliation({
+                        ...existingOrder,
+                        id: orderData.orderId,
+                    });
+
+                    if (lookup.multiple) {
+                        await markPaymentForManualReview(
+                            orderData.orderId,
+                            "multiple_payments_found"
+                        );
+
+                        return {
+                            status: "processing",
+                            orderId: orderData.orderId,
+                            paymentStatus: "review_required",
+                        };
+                    }
+
+                    const recoveredPayment = lookup.payment;
+
+                    if (!recoveredPayment) {
+                        return {
+                            status: "processing",
+                            orderId: orderData.orderId,
+                            paymentStatus: existingPaymentStatus || "creating",
+                        };
+                    }
+
+                    const recoveredPaymentId = String(
+                        recoveredPayment.id || ""
+                    );
+
+                    const recoveredAmount = Number(
+                        recoveredPayment.transaction_amount
+                    );
+
+                    const recoveredCurrency = String(
+                        recoveredPayment.currency_id || ""
+                    ).toUpperCase();
+
+                    if (
+                        !recoveredPaymentId ||
+                        String(recoveredPayment.external_reference || "") !==
+                            orderData.orderId ||
+                        !Number.isFinite(recoveredAmount) ||
+                        Math.abs(recoveredAmount - Number(existingOrder.total)) > 0.01 ||
+                        recoveredCurrency !== "BRL"
+                    ) {
+                        await markPaymentForManualReview(
+                            orderData.orderId,
+                            "recovered_payment_mismatch",
+                            recoveredPayment
+                        );
+
+                        return {
+                            status: "processing",
+                            orderId: orderData.orderId,
+                            paymentStatus: "review_required",
+                        };
+                    }
+
+                    const recoveredStatus = String(
+                        recoveredPayment.status || "pending"
+                    ).toLowerCase();
+
+                    await updatePaymentMetadataIfUnprocessed(
+                        existingOrderRef,
+                        {
+                            paymentId: recoveredPaymentId,
+                            paymentStatus: recoveredStatus,
+                            paymentDetail: String(
+                                recoveredPayment.status_detail || ""
+                            ),
+                            paymentUpdatedAt: Timestamp.now(),
+                        }
+                    );
+
+                    if (recoveredStatus === "approved") {
+                        await settleApprovedOrder(
+                            orderData.orderId,
+                            recoveredPayment
+                        );
+                    } else if (
+                        recoveredStatus === "rejected" ||
+                        recoveredStatus === "cancelled"
+                    ) {
+                        await releaseOrderReservation(
+                            orderData.orderId,
+                            "payment_" + recoveredStatus,
+                            recoveredStatus,
+                            "cancelled",
+                            recoveredPaymentId
+                        );
+                    }
+
+                    await attemptRef.set(
+                        {
+                            status: recoveredStatus,
+                            paymentId: recoveredPaymentId,
+                            updatedAt: Timestamp.now(),
+                        },
+                        { merge: true }
+                    );
+
+                    return {
+                        status: "success",
+                        orderId: orderData.orderId,
+                        paymentStatus: recoveredStatus,
+                        paymentResponse: recoveredPayment,
+                    };
+                } catch (recoveryError) {
+                    logger.warn(
+                        "Não foi possível recuperar a tentativa anterior de pagamento.",
+                        {
+                            orderId: orderData.orderId,
+                            message: recoveryError?.message,
+                        }
+                    );
+
+                    return {
+                        status: "processing",
+                        orderId: orderData.orderId,
+                        paymentStatus: "creation_unknown",
+                    };
+                }
+            }
 
             // ============================================================
             // MERCADO PAGO: FORA DA TRANSAÇÃO DO FIRESTORE
@@ -1558,6 +1428,14 @@ exports.createorder = onCall(
                     }
                 );
 
+                await attemptRef.set(
+                    {
+                        status: "creation_unknown",
+                        updatedAt: Timestamp.now(),
+                    },
+                    { merge: true }
+                );
+
                 throw new HttpsError(
                     "aborted",
                     "Não foi possível confirmar a resposta do pagamento. Sua reserva foi mantida temporariamente. Consulte Meus Pedidos antes de tentar novamente."
@@ -1569,14 +1447,16 @@ exports.createorder = onCall(
             // O status do pedido continua pending até a confirmação segura.
             // ============================================================
 
+            const finalPaymentStatus = String(
+                mpResponse.status || "pending"
+            ).toLowerCase();
+
             await updatePaymentMetadataIfUnprocessed(
                 orderRef,
                 {
                     paymentId: mpResponse.id || null,
 
-                    paymentStatus: String(
-                        mpResponse.status || "pending"
-                    ),
+                    paymentStatus: finalPaymentStatus,
 
                     paymentDetail: String(
                         mpResponse.status_detail || ""
@@ -1586,10 +1466,36 @@ exports.createorder = onCall(
                 }
             );
 
+            await attemptRef.set(
+                {
+                    status: finalPaymentStatus,
+                    paymentId: mpResponse.id || null,
+                    updatedAt: Timestamp.now(),
+                },
+                { merge: true }
+            );
+
+            // Respostas definitivas de recusa/cancelamento não precisam
+            // aguardar a rotina de reconciliação: libera a reserva agora.
+            // Se o webhook já tiver feito isso, a operação transacional
+            // será idempotente e não decrementará estoque/cupom novamente.
+            if (
+                finalPaymentStatus === "rejected" ||
+                finalPaymentStatus === "cancelled"
+            ) {
+                await releaseOrderReservation(
+                    orderRef.id,
+                    `payment_${finalPaymentStatus}`,
+                    finalPaymentStatus,
+                    "cancelled",
+                    mpResponse.id
+                );
+            }
+
             return {
                 status: "success",
                 orderId: orderRef.id,
-                paymentStatus: mpResponse.status || "pending",
+                paymentStatus: finalPaymentStatus,
                 paymentResponse: mpResponse,
             };
 
@@ -2041,64 +1947,16 @@ exports.webhookpagamento = onRequest(
                 ""
             ).trim().toLowerCase();
 
-            const signatureParts = {};
+            const signatureIsValid = verifyMercadoPagoWebhookSignature({
+                signatureHeader,
+                requestId,
+                dataId,
+                secret: MERCADOPAGO_WEBHOOK_SECRET.value(),
+            });
 
-            for (const part of signatureHeader.split(",")) {
-                const [key, ...valueParts] = part.split("=");
-
-                if (key && valueParts.length) {
-                    signatureParts[key.trim()] =
-                        valueParts.join("=").trim();
-                }
-            }
-
-            const timestamp = signatureParts.ts;
-            const receivedSignature = signatureParts.v1;
-
-            if (
-                !dataId ||
-                !requestId ||
-                !timestamp ||
-                !receivedSignature ||
-                !/^[a-f0-9]{64}$/i.test(receivedSignature)
-            ) {
+            if (!signatureIsValid) {
                 logger.warn(
-                    "Webhook recebido com assinatura incompleta."
-                );
-
-                return res.status(401).send("Assinatura inválida");
-            }
-
-            const manifest =
-                `id:${dataId};request-id:${requestId};ts:${timestamp};`;
-
-            const expectedSignature = crypto
-                .createHmac(
-                    "sha256",
-                    MERCADOPAGO_WEBHOOK_SECRET.value()
-                )
-                .update(manifest)
-                .digest("hex");
-
-            const expectedBuffer = Buffer.from(
-                expectedSignature,
-                "hex"
-            );
-
-            const receivedBuffer = Buffer.from(
-                receivedSignature,
-                "hex"
-            );
-
-            if (
-                expectedBuffer.length !== receivedBuffer.length ||
-                !crypto.timingSafeEqual(
-                    expectedBuffer,
-                    receivedBuffer
-                )
-            ) {
-                logger.warn(
-                    "Assinatura do webhook não corresponde."
+                    "Webhook recebido com assinatura inválida ou incompleta."
                 );
 
                 return res.status(401).send("Assinatura inválida");
@@ -2174,14 +2032,11 @@ exports.webhookpagamento = onRequest(
                 Math.abs(paymentAmount - orderAmount) > 0.01 ||
                 paymentCurrency !== "BRL"
             ) {
-                await orderRef.update({
-                    paymentReviewReason:
-                        "payment_amount_or_currency_mismatch",
-
-                    paymentReviewAt: Timestamp.now(),
-
-                    receivedPaymentId: String(paymentInfo.id),
-                });
+                await markPaymentForManualReview(
+                    orderId,
+                    "payment_amount_or_currency_mismatch",
+                    paymentInfo
+                );
 
                 logger.error(
                     "Divergência de valor ou moeda no pagamento.",
@@ -2204,14 +2059,11 @@ exports.webhookpagamento = onRequest(
                 String(order.paymentId) !==
                 String(paymentInfo.id)
             ) {
-                await orderRef.update({
-                    paymentReviewReason:
-                        "different_payment_id",
-
-                    paymentReviewAt: Timestamp.now(),
-
-                    receivedPaymentId: String(paymentInfo.id),
-                });
+                await markPaymentForManualReview(
+                    orderId,
+                    "different_payment_id",
+                    paymentInfo
+                );
 
                 logger.error(
                     "Pedido recebeu um pagamento com ID diferente.",
@@ -2261,7 +2113,8 @@ exports.webhookpagamento = onRequest(
                     orderId,
                     `payment_${paymentStatus}`,
                     paymentStatus,
-                    "cancelled"
+                    "cancelled",
+                    paymentInfo.id
                 );
 
                 logger.info(
@@ -2280,13 +2133,55 @@ exports.webhookpagamento = onRequest(
             // Não devolvemos estoque automaticamente.
             if (
                 paymentStatus === "refunded" ||
-                paymentStatus === "charged_back"
+                paymentStatus === "charged_back" ||
+                paymentStatus === "in_mediation"
             ) {
-                await orderRef.update({
-                    paymentStatus,
-                    paymentId: String(paymentInfo.id),
-                    paymentReviewReason: paymentStatus,
-                    paymentReviewAt: Timestamp.now(),
+                // Registra estorno/contestação e identidade do pagamento
+                // na mesma transação, sem sobrescrever outro paymentId.
+                await db.runTransaction(async (transaction) => {
+                    const currentDoc = await transaction.get(orderRef);
+
+                    if (!currentDoc.exists) {
+                        return;
+                    }
+
+                    const currentOrder = currentDoc.data();
+                    const currentPaymentId = String(
+                        currentOrder.paymentId ?? ""
+                    ).trim();
+                    const incomingPaymentId = String(
+                        paymentInfo.id ?? ""
+                    ).trim();
+
+                    const updates = {
+                        paymentReviewReason: `payment_${paymentStatus}`,
+                        paymentReviewAt: Timestamp.now(),
+                        receivedPaymentId: incomingPaymentId,
+                        receivedPaymentStatus: paymentStatus,
+                    };
+
+                    if (
+                        currentPaymentId &&
+                        currentPaymentId !== incomingPaymentId
+                    ) {
+                        updates.paymentReviewReason = "different_payment_id";
+                    } else {
+                        updates.paymentId = incomingPaymentId;
+                        updates.paymentStatus = paymentStatus;
+                    }
+
+                    if (
+                        currentOrder.reservation?.status === "active" &&
+                        currentOrder.status !== "paid"
+                    ) {
+                        updates.status = "payment_review_required";
+                        updates["reservation.status"] = "review_required";
+                        updates["reservation.reviewReason"] =
+                            updates.paymentReviewReason;
+                        updates["reservation.reviewAt"] = Timestamp.now();
+                    }
+
+                    transaction.update(orderRef, updates);
                 });
 
                 return res.status(200).send(
@@ -2316,8 +2211,34 @@ exports.webhookpagamento = onRequest(
                     return;
                 }
 
+                const currentPaymentId = String(
+                    currentOrder.paymentId ?? ""
+                ).trim();
+                const incomingPaymentId = String(
+                    paymentInfo.id ?? ""
+                ).trim();
+
+                // Revalida a identidade dentro da transação: outro webhook
+                // pode ter associado um pagamento após a leitura inicial.
+                if (
+                    currentPaymentId &&
+                    currentPaymentId !== incomingPaymentId
+                ) {
+                    transaction.update(orderRef, {
+                        status: "payment_review_required",
+                        paymentReviewReason: "different_payment_id",
+                        paymentReviewAt: Timestamp.now(),
+                        receivedPaymentId: incomingPaymentId,
+                        receivedPaymentStatus: paymentStatus,
+                        "reservation.status": "review_required",
+                        "reservation.reviewReason": "different_payment_id",
+                        "reservation.reviewAt": Timestamp.now(),
+                    });
+                    return;
+                }
+
                 transaction.update(orderRef, {
-                    paymentId: String(paymentInfo.id),
+                    paymentId: incomingPaymentId,
                     paymentStatus,
                     paymentDetail: String(
                         paymentInfo.status_detail || ""
@@ -2354,100 +2275,24 @@ exports.webhookpagamento = onRequest(
 // Executada a cada 5 minutos
 // ============================================================
 
-async function getPaymentForReconciliation(order) {
-    const token = MERCADOPAGO_ACCESS_TOKEN.value();
+const { createPaymentLookup } = require("./payment_reconciliation");
+const { createCheckoutIdempotencyGuard } = require("./checkout_idempotency");
+const { verifyMercadoPagoWebhookSignature } = require("./mercadopago_webhook_signature");
+const { createReconciliationStateService } = require("./reconciliation_state");
+const {
+    registerPaymentNotFound,
+    scheduleNextReconciliationAttempt,
+} = createReconciliationStateService({
+    getFirestore,
+    Timestamp,
+});
+const guardCheckoutAttempt = createCheckoutIdempotencyGuard({ HttpsError });
 
-    const headers = {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-    };
-
-    const paymentId = String(order.paymentId || "").trim();
-
-    // Se já temos o ID, consulta diretamente.
-    if (paymentId) {
-        const response = await axios.get(
-            `https://api.mercadopago.com/v1/payments/${encodeURIComponent(paymentId)}`,
-            {
-                headers,
-                timeout: 15000,
-            }
-        );
-
-        return {
-            payment: response.data,
-            multiple: false,
-        };
-    }
-
-    // Sem ID: procura pelo ID do pedido usado como external_reference.
-    const orderId = String(order.id || "").trim();
-
-    if (!orderId) {
-        throw new Error("ORDER_ID_NOT_AVAILABLE");
-    }
-
-    const createdAt =
-        order.reservation?.createdAt ||
-        order.createdAt;
-
-    const beginDate = createdAt?.toDate
-        ? new Date(
-            createdAt.toDate().getTime() - 5 * 60 * 1000
-        ).toISOString()
-        : new Date(
-            Date.now() - 24 * 60 * 60 * 1000
-        ).toISOString();
-
-    const response = await axios.get(
-        "https://api.mercadopago.com/v1/payments/search",
-        {
-            headers,
-            timeout: 15000,
-            params: {
-                sort: "date_created",
-                criteria: "desc",
-                external_reference: orderId,
-                range: "date_created",
-                begin_date: beginDate,
-                end_date: new Date().toISOString(),
-                limit: 50,
-                offset: 0,
-            },
-        }
-    );
-
-    const results = Array.isArray(response.data?.results)
-        ? response.data.results
-        : [];
-
-    const matchingPayments = results.filter(
-        (payment) =>
-            String(payment.external_reference || "").trim() === orderId
-    );
-
-    const total = Number(response.data?.paging?.total || 0);
-
-    if (
-        matchingPayments.length > 1 ||
-        total > 1
-    ) {
-        return {
-            payment: null,
-            multiple: true,
-        };
-    }
-
-    return {
-        payment: matchingPayments[0] || null,
-        multiple: false,
-    };
-}
-
-
-// ============================================================
-// ENVIA PEDIDOS COM DIVERGÊNCIAS PARA REVISÃO MANUAL
-// ============================================================
+const getPaymentForReconciliation = createPaymentLookup({
+    axios,
+    getAccessToken: () => MERCADOPAGO_ACCESS_TOKEN.value(),
+    logger,
+});
 
 async function markPaymentForManualReview(
     orderId,
@@ -2469,25 +2314,32 @@ async function markPaymentForManualReview(
 
         const order = orderDoc.data();
 
-        if (
-            order.reservation?.status !== "active" ||
-            order.status === "paid"
-        ) {
-            return false;
-        }
+        const hasActiveReservation =
+            order.reservation?.status === "active";
+        const alreadyPaid = order.status === "paid";
 
+        // Sempre registra a divergência, inclusive em pedidos já pagos.
+        // Só altera o fluxo do pedido/reserva quando ainda há reserva ativa
+        // e o pedido não foi liquidado.
         const updates = {
-            status: "payment_review_required",
-            "reservation.status": "review_required",
-            "reservation.reviewReason": reason,
-            "reservation.reviewAt": Timestamp.now(),
             paymentReviewReason: reason,
             paymentReviewAt: Timestamp.now(),
         };
 
         if (paymentInfo?.id) {
-            updates.receivedPaymentId =
-                String(paymentInfo.id);
+            updates.receivedPaymentId = String(paymentInfo.id);
+        }
+
+        if (paymentInfo?.status) {
+            updates.receivedPaymentStatus =
+                String(paymentInfo.status).toLowerCase();
+        }
+
+        if (hasActiveReservation && !alreadyPaid) {
+            updates.status = "payment_review_required";
+            updates["reservation.status"] = "review_required";
+            updates["reservation.reviewReason"] = reason;
+            updates["reservation.reviewAt"] = Timestamp.now();
         }
 
         transaction.update(orderRef, updates);
@@ -2500,143 +2352,6 @@ async function markPaymentForManualReview(
 // ============================================================
 // REGISTRA AUSÊNCIA DE PAGAMENTO
 // ============================================================
-
-async function registerPaymentNotFound(orderId) {
-    const db = getFirestore();
-
-    const orderRef = db
-        .collection("orders")
-        .doc(orderId);
-
-    const now = Date.now();
-
-    const minimumIntervalMs = 4 * 60 * 1000;
-    const minimumGraceMs = 30 * 60 * 1000;
-    const requiredMisses = 3;
-
-    return db.runTransaction(async (transaction) => {
-        const orderDoc = await transaction.get(orderRef);
-
-        if (!orderDoc.exists) {
-            return {
-                shouldRelease: false,
-                reason: "order_not_found",
-            };
-        }
-
-        const order = orderDoc.data();
-
-        if (
-            order.reservation?.status !== "active" ||
-            order.status !== "pending"
-        ) {
-            return {
-                shouldRelease: false,
-                reason: "reservation_not_active",
-            };
-        }
-
-        const expiresAt =
-            order.reservation?.expiresAt?.toMillis?.();
-
-        if (
-            !expiresAt ||
-            now < expiresAt
-        ) {
-            return {
-                shouldRelease: false,
-                reason: "reservation_not_expired",
-            };
-        }
-
-        const reconciliation =
-            order.reconciliation || {};
-
-        const lastNotFoundAt =
-            reconciliation.lastNotFoundAt?.toMillis?.() || 0;
-
-        let notFoundCount = Number(
-            reconciliation.notFoundCount || 0
-        );
-
-        // Evita incrementar várias vezes na mesma janela.
-        if (
-            now - lastNotFoundAt >= minimumIntervalMs
-        ) {
-            notFoundCount += 1;
-
-            transaction.update(orderRef, {
-                "reconciliation.notFoundCount":
-                    notFoundCount,
-
-                "reconciliation.lastNotFoundAt":
-                    Timestamp.now(),
-
-                "reconciliation.lastAttemptAt":
-                    Timestamp.now(),
-            });
-        }
-
-        const gracePeriodPassed =
-            now - expiresAt >= minimumGraceMs;
-
-        return {
-            shouldRelease:
-                notFoundCount >= requiredMisses &&
-                gracePeriodPassed,
-
-            notFoundCount,
-            gracePeriodPassed,
-        };
-    });
-}
-
-// ============================================================
-// AGENDA A PRÓXIMA TENTATIVA DE RECONCILIAÇÃO
-// ============================================================
-
-async function scheduleNextReconciliationAttempt(orderId) {
-    const db = getFirestore();
-
-    const orderRef = db
-        .collection("orders")
-        .doc(orderId);
-
-    const now = Date.now();
-
-    const nextAttemptAt = Timestamp.fromMillis(
-        now + 5 * 60 * 1000
-    );
-
-    return db.runTransaction(async (transaction) => {
-        const orderDoc = await transaction.get(orderRef);
-
-        if (!orderDoc.exists) {
-            return false;
-        }
-
-        const order = orderDoc.data();
-
-        const expiresAt =
-            order.reservation?.expiresAt?.toMillis?.();
-
-        if (
-            order.reservation?.status !== "active" ||
-            order.status !== "pending" ||
-            !expiresAt ||
-            now < expiresAt
-        ) {
-            return false;
-        }
-
-        transaction.update(orderRef, {
-            "reconciliation.nextAttemptAt": nextAttemptAt,
-            "reconciliation.lastAttemptAt": Timestamp.fromMillis(now),
-        });
-
-        return true;
-    });
-}
 
 // ============================================================
 // PROCESSA UM PEDIDO EXPIRADO
@@ -2835,7 +2550,8 @@ async function reconcileExpiredOrder(orderId, orderData) {
                 orderId,
                 `payment_${paymentStatus}`,
                 paymentStatus,
-                "cancelled"
+                "cancelled",
+                paymentInfo.id
             );
 
         return {
@@ -2944,7 +2660,8 @@ async function reconcileExpiredOrder(orderId, orderData) {
                     orderId,
                     `payment_${confirmedStatus}`,
                     confirmedStatus,
-                    "cancelled"
+                    "cancelled",
+                    confirmedPayment.id
                 );
 
             return {

@@ -305,13 +305,31 @@ const renderPaymentBrick = async (totalFinal) => {
                         const functionsBR = getFunctions(app, 'southamerica-east1');
                         const createOrderFunction = httpsCallable(functionsBR, 'createorder');
 
-                        // Chama o Servidor
-                        const result = await createOrderFunction({ 
+                        // Mantém a mesma chave se a resposta da chamada se perder.
+                        // A chave só é descartada após uma resposta definitiva.
+                        const checkoutAttemptStorageKey =
+                            `olomi_checkout_attempt_${user.uid}`;
+
+                        let checkoutAttemptId = sessionStorage.getItem(
+                            checkoutAttemptStorageKey
+                        );
+
+                        if (!checkoutAttemptId) {
+                            checkoutAttemptId = crypto.randomUUID();
+                            sessionStorage.setItem(
+                                checkoutAttemptStorageKey,
+                                checkoutAttemptId
+                            );
+                        }
+
+                        // Chama o servidor com identificador estável da tentativa.
+                        const result = await createOrderFunction({
+                            checkoutAttemptId,
                             items: itemsForFunction,
                             customer: customerPayload,
                             shipping: shippingPayload,
                             cupom: window.cupomAtivo,
-                            payment: formData 
+                            payment: formData
                         });
                         
                         // Validação estrita
@@ -320,8 +338,15 @@ const renderPaymentBrick = async (totalFinal) => {
 
                             // Pagamento recusado: mantém o carrinho e deixa o cliente tentar de novo
                             if (['rejected', 'cancelled'].includes(paymentStatus)) {
+                                sessionStorage.removeItem(
+                                    checkoutAttemptStorageKey
+                                );
                                 throw new Error("O pagamento foi recusado. Confira os dados do cartão ou escolha outra forma de pagamento.");
                             }
+
+                            sessionStorage.removeItem(
+                                checkoutAttemptStorageKey
+                            );
 
                             cartStore.clear();
 

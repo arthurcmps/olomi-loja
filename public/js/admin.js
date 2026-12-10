@@ -1996,7 +1996,7 @@ async function saveProductChanges() {
 
 for (const file of selectedImageFiles) {
 
-    if (!file.type.startsWith('image/')) {
+    if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.type)) {
 
     if (saveButton) {
         saveButton.disabled = false;
@@ -2009,7 +2009,7 @@ for (const file of selectedImageFiles) {
     Swal.fire({
         icon: 'warning',
         title: 'Arquivo inválido',
-        text: 'Selecione somente arquivos de imagem.'
+        text: 'Use imagens JPG, PNG, WebP ou GIF.'
     });
 
     return;

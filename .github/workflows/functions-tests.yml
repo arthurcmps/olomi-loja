@@ -1,0 +1,38 @@
+name: Functions Tests
+
+on:
+  push:
+    branches:
+      - fix/revisao-webhook-pagamento
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  test-functions:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Setup Java for Firebase emulators
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install Functions dependencies
+        run: npm install
+        working-directory: functions
+
+      - name: Validate JavaScript syntax
+        run: node --check index.js && node --check payment_reconciliation.js && node --check order_reservations.js && node --check checkout_idempotency.js && node --check mercadopago_webhook_signature.js && node --check reconciliation_state.js
+        working-directory: functions
+
+      - name: Run unit tests and Firebase rules tests
+        run: npx --yes firebase-tools@latest --config ../firebase.json emulators:exec --only firestore,storage --project demo-olomi-rules "npm test"
+        working-directory: functions
