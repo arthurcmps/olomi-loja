@@ -171,6 +171,9 @@ async function releaseOrderReservation(
                 reservedStock < items[i].qty
             ) {
                 transaction.update(orderRef, {
+                    status: "payment_review_required",
+                    paymentReviewReason: "reserved_stock_inconsistent",
+                    paymentReviewAt: Timestamp.now(),
                     "reservation.status": "review_required",
                     "reservation.reviewReason":
                         "reserved_stock_inconsistent",
@@ -195,6 +198,9 @@ async function releaseOrderReservation(
             )
         ) {
             transaction.update(orderRef, {
+                status: "payment_review_required",
+                paymentReviewReason: "reserved_coupon_inconsistent",
+                paymentReviewAt: Timestamp.now(),
                 "reservation.status": "review_required",
                 "reservation.reviewReason":
                     "reserved_coupon_inconsistent",
