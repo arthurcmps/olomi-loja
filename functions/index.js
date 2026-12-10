@@ -2174,14 +2174,11 @@ exports.webhookpagamento = onRequest(
                 Math.abs(paymentAmount - orderAmount) > 0.01 ||
                 paymentCurrency !== "BRL"
             ) {
-                await orderRef.update({
-                    paymentReviewReason:
-                        "payment_amount_or_currency_mismatch",
-
-                    paymentReviewAt: Timestamp.now(),
-
-                    receivedPaymentId: String(paymentInfo.id),
-                });
+                await markPaymentForManualReview(
+                    orderId,
+                    "payment_amount_or_currency_mismatch",
+                    paymentInfo
+                );
 
                 logger.error(
                     "Divergência de valor ou moeda no pagamento.",
@@ -2204,14 +2201,11 @@ exports.webhookpagamento = onRequest(
                 String(order.paymentId) !==
                 String(paymentInfo.id)
             ) {
-                await orderRef.update({
-                    paymentReviewReason:
-                        "different_payment_id",
-
-                    paymentReviewAt: Timestamp.now(),
-
-                    receivedPaymentId: String(paymentInfo.id),
-                });
+                await markPaymentForManualReview(
+                    orderId,
+                    "different_payment_id",
+                    paymentInfo
+                );
 
                 logger.error(
                     "Pedido recebeu um pagamento com ID diferente.",
@@ -2280,12 +2274,21 @@ exports.webhookpagamento = onRequest(
             // Não devolvemos estoque automaticamente.
             if (
                 paymentStatus === "refunded" ||
-                paymentStatus === "charged_back"
+                paymentStatus === "charged_back" ||
+                paymentStatus === "in_mediation"
             ) {
+                await markPaymentForManualReview(
+                    orderId,
+                    `payment_${paymentStatus}`,
+                    paymentInfo
+                );
+
+                // Mantém o status financeiro real sem liberar estoque
+                // nem reabrir automaticamente um pedido já liquidado.
                 await orderRef.update({
                     paymentStatus,
                     paymentId: String(paymentInfo.id),
-                    paymentReviewReason: paymentStatus,
+                    paymentReviewReason: `payment_${paymentStatus}`,
                     paymentReviewAt: Timestamp.now(),
                 });
 
@@ -2469,25 +2472,32 @@ async function markPaymentForManualReview(
 
         const order = orderDoc.data();
 
-        if (
-            order.reservation?.status !== "active" ||
-            order.status === "paid"
-        ) {
-            return false;
-        }
+        const hasActiveReservation =
+            order.reservation?.status === "active";
+        const alreadyPaid = order.status === "paid";
 
+        // Sempre registra a divergência, inclusive em pedidos já pagos.
+        // Só altera o fluxo do pedido/reserva quando ainda há reserva ativa
+        // e o pedido não foi liquidado.
         const updates = {
-            status: "payment_review_required",
-            "reservation.status": "review_required",
-            "reservation.reviewReason": reason,
-            "reservation.reviewAt": Timestamp.now(),
             paymentReviewReason: reason,
             paymentReviewAt: Timestamp.now(),
         };
 
         if (paymentInfo?.id) {
-            updates.receivedPaymentId =
-                String(paymentInfo.id);
+            updates.receivedPaymentId = String(paymentInfo.id);
+        }
+
+        if (paymentInfo?.status) {
+            updates.receivedPaymentStatus =
+                String(paymentInfo.status).toLowerCase();
+        }
+
+        if (hasActiveReservation && !alreadyPaid) {
+            updates.status = "payment_review_required";
+            updates["reservation.status"] = "review_required";
+            updates["reservation.reviewReason"] = reason;
+            updates["reservation.reviewAt"] = Timestamp.now();
         }
 
         transaction.update(orderRef, updates);
