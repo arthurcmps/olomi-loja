@@ -51,7 +51,13 @@ service cloud.firestore {
    * exclusivamente pelo backend.
    */
 
+  // O painel administrativo altera somente o campo status.
+  // Dados financeiros, itens, cliente, usuário e reserva são
+  // controlados exclusivamente pelo backend (Admin SDK).
   allow update: if isAdmin() &&
+    request.resource.data.diff(resource.data)
+      .affectedKeys()
+      .hasOnly(['status']) &&
     (
       request.resource.data.status == resource.data.status ||
       (
