@@ -34,5 +34,5 @@ jobs:
         working-directory: functions
 
       - name: Run unit tests and Firebase rules tests
-        run: npx --yes firebase-tools@latest emulators:exec --only firestore,storage --project demo-olomi-rules "npm test"
+        run: npx --yes firebase-tools@latest --config ../firebase.json emulators:exec --only firestore,storage --project demo-olomi-rules "npm test"
         working-directory: functions
