@@ -27,7 +27,7 @@ if (emulatorAvailable) {
         ? require("../reconciliation_state").createReconciliationStateService({
             getFirestore: () => db,
             Timestamp,
-            now: () => currentTime,
+            nowProvider: () => currentTime,
         })
         : null;
 
