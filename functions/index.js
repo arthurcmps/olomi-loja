@@ -1919,64 +1919,16 @@ exports.webhookpagamento = onRequest(
                 ""
             ).trim().toLowerCase();
 
-            const signatureParts = {};
+            const signatureIsValid = verifyMercadoPagoWebhookSignature({
+                signatureHeader,
+                requestId,
+                dataId,
+                secret: MERCADOPAGO_WEBHOOK_SECRET.value(),
+            });
 
-            for (const part of signatureHeader.split(",")) {
-                const [key, ...valueParts] = part.split("=");
-
-                if (key && valueParts.length) {
-                    signatureParts[key.trim()] =
-                        valueParts.join("=").trim();
-                }
-            }
-
-            const timestamp = signatureParts.ts;
-            const receivedSignature = signatureParts.v1;
-
-            if (
-                !dataId ||
-                !requestId ||
-                !timestamp ||
-                !receivedSignature ||
-                !/^[a-f0-9]{64}$/i.test(receivedSignature)
-            ) {
+            if (!signatureIsValid) {
                 logger.warn(
-                    "Webhook recebido com assinatura incompleta."
-                );
-
-                return res.status(401).send("Assinatura inválida");
-            }
-
-            const manifest =
-                `id:${dataId};request-id:${requestId};ts:${timestamp};`;
-
-            const expectedSignature = crypto
-                .createHmac(
-                    "sha256",
-                    MERCADOPAGO_WEBHOOK_SECRET.value()
-                )
-                .update(manifest)
-                .digest("hex");
-
-            const expectedBuffer = Buffer.from(
-                expectedSignature,
-                "hex"
-            );
-
-            const receivedBuffer = Buffer.from(
-                receivedSignature,
-                "hex"
-            );
-
-            if (
-                expectedBuffer.length !== receivedBuffer.length ||
-                !crypto.timingSafeEqual(
-                    expectedBuffer,
-                    receivedBuffer
-                )
-            ) {
-                logger.warn(
-                    "Assinatura do webhook não corresponde."
+                    "Webhook recebido com assinatura inválida ou incompleta."
                 );
 
                 return res.status(401).send("Assinatura inválida");
@@ -2237,6 +2189,7 @@ exports.webhookpagamento = onRequest(
 
 const { createPaymentLookup } = require("./payment_reconciliation");
 const { createCheckoutIdempotencyGuard } = require("./checkout_idempotency");
+const { verifyMercadoPagoWebhookSignature } = require("./mercadopago_webhook_signature");
 const guardCheckoutAttempt = createCheckoutIdempotencyGuard({ HttpsError });
 
 const getPaymentForReconciliation = createPaymentLookup({
