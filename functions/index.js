@@ -1584,14 +1584,16 @@ exports.createorder = onCall(
             // O status do pedido continua pending até a confirmação segura.
             // ============================================================
 
+            const finalPaymentStatus = String(
+                mpResponse.status || "pending"
+            ).toLowerCase();
+
             await updatePaymentMetadataIfUnprocessed(
                 orderRef,
                 {
                     paymentId: mpResponse.id || null,
 
-                    paymentStatus: String(
-                        mpResponse.status || "pending"
-                    ),
+                    paymentStatus: finalPaymentStatus,
 
                     paymentDetail: String(
                         mpResponse.status_detail || ""
@@ -1601,10 +1603,26 @@ exports.createorder = onCall(
                 }
             );
 
+            // Respostas definitivas de recusa/cancelamento não precisam
+            // aguardar a rotina de reconciliação: libera a reserva agora.
+            // Se o webhook já tiver feito isso, a operação transacional
+            // será idempotente e não decrementará estoque/cupom novamente.
+            if (
+                finalPaymentStatus === "rejected" ||
+                finalPaymentStatus === "cancelled"
+            ) {
+                await releaseOrderReservation(
+                    orderRef.id,
+                    `payment_${finalPaymentStatus}`,
+                    finalPaymentStatus,
+                    "cancelled"
+                );
+            }
+
             return {
                 status: "success",
                 orderId: orderRef.id,
-                paymentStatus: mpResponse.status || "pending",
+                paymentStatus: finalPaymentStatus,
                 paymentResponse: mpResponse,
             };
 
