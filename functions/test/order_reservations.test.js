@@ -38,7 +38,11 @@ if (emulatorAvailable) {
     });
 }
 
-async function seedOrder({ coupon = true } = {}) {
+async function seedOrder({
+    coupon = true,
+    paymentId = "payment-123",
+    paymentStatus = "pending",
+} = {}) {
     const suffix = randomUUID();
     const orderId = `reservation-${suffix}`;
     const productId = `product-${suffix}`;
@@ -58,8 +62,8 @@ async function seedOrder({ coupon = true } = {}) {
 
     await db.collection("orders").doc(orderId).set({
         status: "pending",
-        paymentStatus: "pending",
-        paymentId: "payment-123",
+        paymentStatus,
+        paymentId,
         items: [{ id: productId, qty: 2 }],
         cupomUsado: couponCode,
         total: 100,
@@ -97,7 +101,8 @@ test("reserva: liberação devolve estoque reservado e uso do cupom", {
         ids.orderId,
         "payment_cancelled",
         "cancelled",
-        "cancelled"
+        "cancelled",
+        "payment-123"
     );
 
     const state = await readState(ids);
@@ -112,6 +117,82 @@ test("reserva: liberação devolve estoque reservado e uso do cupom", {
     assert.equal(state.order.reservation.status, "released");
 });
 
+test("reserva: ausência na API não libera pedido que já tem paymentId", {
+    skip: !emulatorAvailable,
+}, async () => {
+    const ids = await seedOrder();
+    const result = await reservationService.releaseOrderReservation(
+        ids.orderId,
+        "payment_not_found_after_grace_period",
+        "not_found",
+        "cancelled"
+    );
+    const state = await readState(ids);
+    assert.equal(result.released, false);
+    assert.equal(result.reason, "payment_id_already_associated");
+    assert.equal(state.order.reservation.status, "active");
+    assert.equal(state.product.reservedStock, 2);
+    assert.equal(state.coupon.reservado, 1);
+});
+
+test("reserva: pagamento rejeitado com ID diferente exige revisão e preserva estoque", {
+    skip: !emulatorAvailable,
+}, async () => {
+    const ids = await seedOrder();
+    const result = await reservationService.releaseOrderReservation(
+        ids.orderId,
+        "payment_rejected",
+        "rejected",
+        "cancelled",
+        "payment-different"
+    );
+    const state = await readState(ids);
+    assert.equal(result.released, false);
+    assert.equal(result.reason, "different_payment_id");
+    assert.equal(state.order.status, "payment_review_required");
+    assert.equal(state.order.reservation.status, "review_required");
+    assert.equal(state.product.reservedStock, 2);
+    assert.equal(state.coupon.reservado, 1);
+});
+
+test("reserva: ausência confirmada libera pedido sem paymentId associado", {
+    skip: !emulatorAvailable,
+}, async () => {
+    const ids = await seedOrder({
+        paymentId: null,
+        paymentStatus: "creation_unknown",
+    });
+    const result = await reservationService.releaseOrderReservation(
+        ids.orderId,
+        "payment_not_found_after_grace_period",
+        "not_found",
+        "cancelled"
+    );
+    const state = await readState(ids);
+    assert.equal(result.released, true);
+    assert.equal(state.order.reservation.status, "released");
+    assert.equal(state.product.reservedStock, 0);
+    assert.equal(state.coupon.reservado, 0);
+});
+
+test("reserva: rejeição confirmada associa paymentId antes de liberar", {
+    skip: !emulatorAvailable,
+}, async () => {
+    const ids = await seedOrder({ paymentId: null, paymentStatus: "creating" });
+    const result = await reservationService.releaseOrderReservation(
+        ids.orderId,
+        "payment_rejected",
+        "rejected",
+        "cancelled",
+        "payment-verified"
+    );
+    const state = await readState(ids);
+    assert.equal(result.released, true);
+    assert.equal(state.order.paymentId, "payment-verified");
+    assert.equal(state.order.paymentStatus, "rejected");
+    assert.equal(state.order.reservation.status, "released");
+});
+
 test("reserva: segunda liberação não altera os contadores novamente", {
     skip: !emulatorAvailable,
 }, async () => {
@@ -121,13 +202,15 @@ test("reserva: segunda liberação não altera os contadores novamente", {
         ids.orderId,
         "payment_cancelled",
         "cancelled",
-        "cancelled"
+        "cancelled",
+        "payment-123"
     );
     const second = await reservationService.releaseOrderReservation(
         ids.orderId,
         "payment_cancelled",
         "cancelled",
-        "cancelled"
+        "cancelled",
+        "payment-123"
     );
 
     const state = await readState(ids);
@@ -235,11 +318,14 @@ test("pagamento: ID diferente é encaminhado para revisão sem consumir estoque"
 test("pagamento: aprovação após liberação exige revisão e não baixa estoque", {
     skip: !emulatorAvailable,
 }, async () => {
-    const ids = await seedOrder();
+    const ids = await seedOrder({
+        paymentId: null,
+        paymentStatus: "creation_unknown",
+    });
 
     await reservationService.releaseOrderReservation(
         ids.orderId,
-        "reservation_expired",
+        "payment_not_found_after_grace_period",
         "not_found",
         "cancelled"
     );
