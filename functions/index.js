@@ -550,6 +550,7 @@ async function updatePaymentMetadataIfUnprocessed(
 // ATUALIZAÇÃO SERVERLESS DE DASHBOARD E CRM
 // ============================================================
 
+
 exports.atualizarMetricas = onDocumentWritten(
     "orders/{orderId}",
     async (event) => {
@@ -561,46 +562,111 @@ exports.atualizarMetricas = onDocumentWritten(
             ? event.data.before.data()
             : null;
 
-        // Se o pedido acabou de ser PAGO
+        // Só contabiliza a primeira transição para pago.
         const isNowPaid =
             order &&
             order.status === "paid" &&
             (!previous || previous.status !== "paid");
 
-        if (isNowPaid) {
-            const db = getFirestore();
-            const valor = order.total || 0;
-            const email = order.customer?.email;
+        if (!isNowPaid) {
+            return;
+        }
 
-            // 1. Atualiza o Dashboard
-            await db.collection("system").doc("dashboard_stats").set(
+        const db = getFirestore();
+        const orderId = event.params.orderId;
+
+        const valor = Number(order.total);
+        const email = String(
+            order.customer?.email || ""
+        ).trim().toLowerCase();
+
+        if (
+            !Number.isFinite(valor) ||
+            valor < 0
+        ) {
+            throw new Error(
+                `Valor inválido para contabilização do pedido ${orderId}.`
+            );
+        }
+
+        const metricRef = db
+            .collection("system")
+            .doc("order_metrics")
+            .collection("processed_orders")
+            .doc(orderId);
+
+        const dashboardRef = db
+            .collection("system")
+            .doc("dashboard_stats");
+
+        const customerRef = email
+            ? db.collection("customers").doc(email)
+            : null;
+
+        await db.runTransaction(async (transaction) => {
+
+            // Verifica se este pedido já foi contabilizado.
+            const metricDoc = await transaction.get(metricRef);
+
+            if (metricDoc.exists) {
+                return;
+            }
+
+            // Registra a contabilização do pedido.
+            transaction.create(metricRef, {
+                orderId,
+                customerEmail: email || null,
+                total: valor,
+                processedAt: Timestamp.now(),
+            });
+
+            // Atualiza o dashboard.
+            transaction.set(
+                dashboardRef,
                 {
-                    faturamentoTotal: FieldValue.increment(valor),
-                    pedidosPagos: FieldValue.increment(1),
+                    faturamentoTotal:
+                        FieldValue.increment(valor),
+
+                    pedidosPagos:
+                        FieldValue.increment(1),
                 },
                 { merge: true }
             );
 
-            // 2. Atualiza ou cria a ficha do cliente no CRM
-            if (email) {
-                await db
-                    .collection("customers")
-                    .doc(email.toLowerCase())
-                    .set(
-                        {
-                            nome: order.customer?.name || "Cliente",
-                            email: email.toLowerCase(),
-                            telefone: order.customer?.phone || "",
-                            ltv: FieldValue.increment(valor),
-                            totalPedidos: FieldValue.increment(1),
-                            ultimoPedido: Timestamp.now(),
-                        },
-                        { merge: true }
-                    );
+            // Atualiza o CRM quando houver e-mail.
+            if (customerRef) {
+                transaction.set(
+                    customerRef,
+                    {
+                        nome:
+                            order.customer?.name || "Cliente",
+
+                        email,
+
+                        telefone:
+                            order.customer?.phone || "",
+
+                        ltv:
+                            FieldValue.increment(valor),
+
+                        totalPedidos:
+                            FieldValue.increment(1),
+
+                        ultimoPedido:
+                            Timestamp.now(),
+                    },
+                    { merge: true }
+                );
             }
-        }
+        });
+
+        logger.info(
+            "Métricas do pedido processadas.",
+            { orderId }
+        );
     }
 );
+
 
 // ============================================================
 // NOTIFICAÇÃO DE NOVO PEDIDO PARA ADMINISTRADORES
