@@ -1,0 +1,33 @@
+name: Functions Tests
+
+on:
+  push:
+    branches:
+      - fix/revisao-webhook-pagamento
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  test-functions:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: functions/package-lock.json
+
+      - name: Install Functions dependencies
+        run: npm ci
+        working-directory: functions
+
+      - name: Validate JavaScript syntax
+        run: node --check index.js
+
+      - name: Run automated tests
+        run: npm test
+        working-directory: functions
