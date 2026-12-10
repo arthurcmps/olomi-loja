@@ -30,7 +30,7 @@ jobs:
         working-directory: functions
 
       - name: Validate JavaScript syntax
-        run: node --check index.js && node --check payment_reconciliation.js && node --check order_reservations.js && node --check checkout_idempotency.js && node --check mercadopago_webhook_signature.js
+        run: node --check index.js && node --check payment_reconciliation.js && node --check order_reservations.js && node --check checkout_idempotency.js && node --check mercadopago_webhook_signature.js && node --check reconciliation_state.js
         working-directory: functions
 
       - name: Run unit tests and Firebase rules tests
