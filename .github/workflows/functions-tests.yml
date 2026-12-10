@@ -27,6 +27,7 @@ jobs:
 
       - name: Validate JavaScript syntax
         run: node --check index.js && node --check payment_reconciliation.js
+        working-directory: functions
 
       - name: Run automated tests
         run: npm test
