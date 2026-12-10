@@ -17,6 +17,7 @@ const {
 const {
     ref,
     uploadBytes,
+    getMetadata,
     deleteObject,
 } = require("firebase/storage");
 
@@ -155,13 +156,9 @@ test("Storage: catálogo permite leitura pública e upload somente de imagem por
         { contentType: "image/png" }
     ));
 
-    await assertSucceeds(uploadBytes(
-        ref(publicStorage, "products/product-1/public-read.png"),
-        new Uint8Array([1, 2, 3]),
-        { contentType: "image/png" }
-    ).then(() => {
-        // A leitura pública é validada abaixo pela existência do objeto.
-    }));
+    await assertSucceeds(getMetadata(
+        ref(publicStorage, "products/product-1/rules-test.png")
+    ));
 
     await assertFails(uploadBytes(
         ref(customerStorage, "products/product-1/customer.png"),
