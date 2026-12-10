@@ -18,17 +18,21 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: functions/package-lock.json
+
+      - name: Setup Java for Firebase emulators
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
 
       - name: Install Functions dependencies
-        run: npm ci
+        run: npm install
         working-directory: functions
 
       - name: Validate JavaScript syntax
         run: node --check index.js && node --check payment_reconciliation.js
         working-directory: functions
 
-      - name: Run automated tests
-        run: npm test
+      - name: Run unit tests and Firebase rules tests
+        run: npx --yes firebase-tools@latest emulators:exec --only firestore,storage --project demo-olomi-rules "npm test"
         working-directory: functions
