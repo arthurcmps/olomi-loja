@@ -121,7 +121,7 @@ test("webhook: rejeita segredo incorreto e assinatura adulterada", () => {
 
     assert.equal(
         verifyMercadoPagoWebhookSignature({
-            signatureHeader: signatureHeader.replace(/[a-f0-9](?=$)/, "0"),
+            signatureHeader: signatureHeader.replace(/(v1=)([a-f0-9])/, (_match, prefix, digit) => prefix + (digit === "0" ? "1" : "0")),
             requestId,
             dataId,
             secret,
