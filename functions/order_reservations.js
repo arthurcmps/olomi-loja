@@ -46,149 +46,162 @@ function createOrderReservationService({
     }
 
     function releaseOrderReservation(
-    orderId,
-    reason = "payment_not_completed",
-    paymentStatus = null,
-    orderStatus = null
-) {
-    const db = getFirestore();
-    const orderRef = db.collection("orders").doc(orderId);
+        orderId,
+        reason = "payment_not_completed",
+        paymentStatus = null,
+        orderStatus = null,
+        expectedPaymentId = null
+    ) {
+        const db = getFirestore();
+        const orderRef = db.collection("orders").doc(orderId);
+        const expectedId = String(expectedPaymentId ?? "").trim();
 
-    return db.runTransaction(async (transaction) => {
-        const orderDoc = await transaction.get(orderRef);
+        return db.runTransaction(async (transaction) => {
+            const orderDoc = await transaction.get(orderRef);
 
-        if (!orderDoc.exists) {
-            return {
-                released: false,
-                reason: "order_not_found",
-            };
-        }
+            if (!orderDoc.exists) {
+                return { released: false, reason: "order_not_found" };
+            }
 
-        const order = orderDoc.data();
+            const order = orderDoc.data();
 
-        // Impede liberação duplicada.
-        if (order.reservation?.status !== "active") {
-            return {
-                released: false,
-                reason: "reservation_not_active",
-            };
-        }
+            if (order.reservation?.status !== "active") {
+                return { released: false, reason: "reservation_not_active" };
+            }
 
-        const items = aggregateOrderItems(order.items);
+            // Só pedidos ainda pendentes podem liberar uma reserva.
+            if (order.status !== "pending") {
+                return { released: false, reason: "order_not_pending" };
+            }
 
-        const productRefs = items.map((item) =>
-            db.collection("products").doc(item.id)
-        );
+            const existingPaymentId = String(order.paymentId ?? "").trim();
 
-        const productDocs = productRefs.length
-            ? await transaction.getAll(...productRefs)
-            : [];
+            // Uma ausência na busca do Mercado Pago nunca invalida um
+            // paymentId já associado por webhook ou pelo checkout.
+            if (reason === "payment_not_found_after_grace_period") {
+                if (existingPaymentId) {
+                    return {
+                        released: false,
+                        reason: "payment_id_already_associated",
+                    };
+                }
 
-        const couponCode = String(
-            order.cupomUsado || ""
-        ).trim().toUpperCase();
+                if (["pending", "in_process", "authorized", "approved"]
+                    .includes(String(order.paymentStatus || "").toLowerCase())) {
+                    return {
+                        released: false,
+                        reason: "payment_status_not_absent",
+                    };
+                }
+            } else {
+                // Para rejeição/cancelamento, exige o ID confirmado pela
+                // API do Mercado Pago e compara dentro da transação.
+                if (!expectedId) {
+                    return {
+                        released: false,
+                        reason: "expected_payment_id_required",
+                    };
+                }
 
-        const couponRef = couponCode
-            ? db.collection("coupons").doc(couponCode)
-            : null;
+                if (existingPaymentId && existingPaymentId !== expectedId) {
+                    transaction.update(orderRef, {
+                        status: "payment_review_required",
+                        paymentReviewReason: "different_payment_id",
+                        paymentReviewAt: Timestamp.now(),
+                        receivedPaymentId: expectedId,
+                        receivedPaymentStatus: String(paymentStatus || "").toLowerCase(),
+                        "reservation.status": "review_required",
+                        "reservation.reviewReason": "different_payment_id",
+                        "reservation.reviewAt": Timestamp.now(),
+                    });
 
-        const couponDoc = couponRef
-            ? await transaction.get(couponRef)
-            : null;
+                    return {
+                        released: false,
+                        reason: "different_payment_id",
+                    };
+                }
+            }
 
-        // Valida todos os contadores antes de escrever.
-        for (let i = 0; i < productDocs.length; i++) {
-            const productDoc = productDocs[i];
-            const reservedStock = Number(
-                productDoc.data()?.reservedStock || 0
+            const items = aggregateOrderItems(order.items);
+            const productRefs = items.map((item) =>
+                db.collection("products").doc(item.id)
             );
+            const productDocs = productRefs.length
+                ? await transaction.getAll(...productRefs)
+                : [];
 
-            if (
-                !productDoc.exists ||
-                !Number.isFinite(reservedStock) ||
-                reservedStock < items[i].qty
-            ) {
+            const couponCode = String(order.cupomUsado || "").trim().toUpperCase();
+            const couponRef = couponCode
+                ? db.collection("coupons").doc(couponCode)
+                : null;
+            const couponDoc = couponRef
+                ? await transaction.get(couponRef)
+                : null;
+
+            for (let i = 0; i < productDocs.length; i++) {
+                const productDoc = productDocs[i];
+                const reservedStock = Number(productDoc.data()?.reservedStock || 0);
+
+                if (!productDoc.exists || !Number.isFinite(reservedStock) ||
+                    reservedStock < items[i].qty) {
+                    transaction.update(orderRef, {
+                        status: "payment_review_required",
+                        paymentReviewReason: "reserved_stock_inconsistent",
+                        paymentReviewAt: Timestamp.now(),
+                        "reservation.status": "review_required",
+                        "reservation.reviewReason": "reserved_stock_inconsistent",
+                        "reservation.reviewAt": Timestamp.now(),
+                    });
+
+                    return { released: false, reason: "reserved_stock_inconsistent" };
+                }
+            }
+
+            if (couponRef && (
+                !couponDoc?.exists ||
+                !Number.isFinite(Number(couponDoc.data()?.reservado || 0)) ||
+                Number(couponDoc.data()?.reservado || 0) < 1
+            )) {
                 transaction.update(orderRef, {
                     status: "payment_review_required",
-                    paymentReviewReason: "reserved_stock_inconsistent",
+                    paymentReviewReason: "reserved_coupon_inconsistent",
                     paymentReviewAt: Timestamp.now(),
                     "reservation.status": "review_required",
-                    "reservation.reviewReason":
-                        "reserved_stock_inconsistent",
+                    "reservation.reviewReason": "reserved_coupon_inconsistent",
                     "reservation.reviewAt": Timestamp.now(),
                 });
 
-                return {
-                    released: false,
-                    reason: "reserved_stock_inconsistent",
-                };
+                return { released: false, reason: "reserved_coupon_inconsistent" };
             }
-        }
 
-        if (
-            couponRef &&
-            (
-                !couponDoc?.exists ||
-                !Number.isFinite(
-                    Number(couponDoc.data()?.reservado || 0)
-                ) ||
-                Number(couponDoc.data()?.reservado || 0) < 1
-            )
-        ) {
-            transaction.update(orderRef, {
-                status: "payment_review_required",
-                paymentReviewReason: "reserved_coupon_inconsistent",
-                paymentReviewAt: Timestamp.now(),
-                "reservation.status": "review_required",
-                "reservation.reviewReason":
-                    "reserved_coupon_inconsistent",
-                "reservation.reviewAt": Timestamp.now(),
-            });
+            for (let i = 0; i < productDocs.length; i++) {
+                transaction.update(productRefs[i], {
+                    reservedStock: FieldValue.increment(-items[i].qty),
+                });
+            }
 
-            return {
-                released: false,
-                reason: "reserved_coupon_inconsistent",
+            if (couponRef) {
+                transaction.update(couponRef, {
+                    reservado: FieldValue.increment(-1),
+                });
+            }
+
+            const orderUpdate = {
+                "reservation.status": "released",
+                "reservation.releasedAt": Timestamp.now(),
+                "reservation.releaseReason": reason,
             };
-        }
 
-        // Libera estoque reservado.
-        for (let i = 0; i < productDocs.length; i++) {
-            transaction.update(productRefs[i], {
-                reservedStock: FieldValue.increment(
-                    -items[i].qty
-                ),
-            });
-        }
+            if (expectedId && !existingPaymentId) {
+                orderUpdate.paymentId = expectedId;
+            }
+            if (orderStatus) orderUpdate.status = orderStatus;
+            if (paymentStatus) orderUpdate.paymentStatus = paymentStatus;
 
-        // Libera o uso reservado do cupom.
-        if (couponRef) {
-            transaction.update(couponRef, {
-                reservado: FieldValue.increment(-1),
-            });
-        }
-
-        const orderUpdate = {
-            "reservation.status": "released",
-            "reservation.releasedAt": Timestamp.now(),
-            "reservation.releaseReason": reason,
-        };
-
-        if (orderStatus) {
-            orderUpdate.status = orderStatus;
-        }
-
-        if (paymentStatus) {
-            orderUpdate.paymentStatus = paymentStatus;
-        }
-
-        transaction.update(orderRef, orderUpdate);
-
-        return {
-            released: true,
-            reason,
-        };
-    });
-}
+            transaction.update(orderRef, orderUpdate);
+            return { released: true, reason };
+        });
+    }
 
     function settleApprovedOrder(orderId, paymentInfo) {
     const db = getFirestore();
