@@ -114,6 +114,32 @@ async function updatePaymentMetadataIfUnprocessed(
             return false;
         }
 
+        const currentPaymentId = String(order.paymentId ?? "").trim();
+        const incomingPaymentId = String(updates.paymentId ?? "").trim();
+
+        // A resposta tardia do createorder não pode sobrescrever
+        // o ID que um webhook já tenha associado ao pedido.
+        if (
+            currentPaymentId &&
+            incomingPaymentId &&
+            currentPaymentId !== incomingPaymentId
+        ) {
+            transaction.update(orderRef, {
+                status: "payment_review_required",
+                paymentReviewReason: "different_payment_id",
+                paymentReviewAt: Timestamp.now(),
+                receivedPaymentId: incomingPaymentId,
+                receivedPaymentStatus: String(
+                    updates.paymentStatus || ""
+                ).toLowerCase(),
+                "reservation.status": "review_required",
+                "reservation.reviewReason": "different_payment_id",
+                "reservation.reviewAt": Timestamp.now(),
+            });
+
+            return false;
+        }
+
         transaction.update(orderRef, updates);
 
         return true;
@@ -2110,19 +2136,52 @@ exports.webhookpagamento = onRequest(
                 paymentStatus === "charged_back" ||
                 paymentStatus === "in_mediation"
             ) {
-                await markPaymentForManualReview(
-                    orderId,
-                    `payment_${paymentStatus}`,
-                    paymentInfo
-                );
+                // Registra estorno/contestação e identidade do pagamento
+                // na mesma transação, sem sobrescrever outro paymentId.
+                await db.runTransaction(async (transaction) => {
+                    const currentDoc = await transaction.get(orderRef);
 
-                // Mantém o status financeiro real sem liberar estoque
-                // nem reabrir automaticamente um pedido já liquidado.
-                await orderRef.update({
-                    paymentStatus,
-                    paymentId: String(paymentInfo.id),
-                    paymentReviewReason: `payment_${paymentStatus}`,
-                    paymentReviewAt: Timestamp.now(),
+                    if (!currentDoc.exists) {
+                        return;
+                    }
+
+                    const currentOrder = currentDoc.data();
+                    const currentPaymentId = String(
+                        currentOrder.paymentId ?? ""
+                    ).trim();
+                    const incomingPaymentId = String(
+                        paymentInfo.id ?? ""
+                    ).trim();
+
+                    const updates = {
+                        paymentReviewReason: `payment_${paymentStatus}`,
+                        paymentReviewAt: Timestamp.now(),
+                        receivedPaymentId: incomingPaymentId,
+                        receivedPaymentStatus: paymentStatus,
+                    };
+
+                    if (
+                        currentPaymentId &&
+                        currentPaymentId !== incomingPaymentId
+                    ) {
+                        updates.paymentReviewReason = "different_payment_id";
+                    } else {
+                        updates.paymentId = incomingPaymentId;
+                        updates.paymentStatus = paymentStatus;
+                    }
+
+                    if (
+                        currentOrder.reservation?.status === "active" &&
+                        currentOrder.status !== "paid"
+                    ) {
+                        updates.status = "payment_review_required";
+                        updates["reservation.status"] = "review_required";
+                        updates["reservation.reviewReason"] =
+                            updates.paymentReviewReason;
+                        updates["reservation.reviewAt"] = Timestamp.now();
+                    }
+
+                    transaction.update(orderRef, updates);
                 });
 
                 return res.status(200).send(
