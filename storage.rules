@@ -19,10 +19,10 @@ service firebase.storage {
       allow delete: if isAdmin();
     }
 
-    // Qualquer outro caminho fica bloqueado.
+    // Qualquer outro caminho fica totalmente bloqueado.
+    // Evita exposição pública acidental de arquivos futuros.
     match /{allPaths=**} {
-      allow read: if true;
-      allow write: if false;
+      allow read, write: if false;
     }
   }
 }
