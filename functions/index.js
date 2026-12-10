@@ -2743,22 +2743,42 @@ async function getPaymentForReconciliation(order) {
     const paymentId = String(order.paymentId || "").trim();
 
     // Se já temos o ID, consulta diretamente.
+    // Em caso de 404, tenta recuperar pela external_reference: a criação
+    // pode ter sido concluída no Mercado Pago sem que o ID chegasse ao Firestore.
     if (paymentId) {
-        const response = await axios.get(
-            `https://api.mercadopago.com/v1/payments/${encodeURIComponent(paymentId)}`,
-            {
-                headers,
-                timeout: 15000,
-            }
-        );
+        try {
+            const response = await axios.get(
+                `https://api.mercadopago.com/v1/payments/${encodeURIComponent(paymentId)}`,
+                {
+                    headers,
+                    timeout: 15000,
+                }
+            );
 
-        return {
-            payment: response.data,
-            multiple: false,
-        };
+            return {
+                payment: response.data,
+                multiple: false,
+            };
+        } catch (error) {
+            const status = Number(
+                error?.response?.status || error?.status || 0
+            );
+
+            // Somente 404 autoriza a busca alternativa.
+            // Erros transitórios/autenticação continuam sendo propagados
+            // para impedir liberação indevida da reserva.
+            if (status !== 404) {
+                throw error;
+            }
+
+            logger.warn(
+                "Pagamento não encontrado pelo ID; tentando external_reference.",
+                { orderId: String(order.id || "").trim(), paymentId }
+            );
+        }
     }
 
-    // Sem ID: procura pelo ID do pedido usado como external_reference.
+    // Sem ID ou ID não encontrado: procura pelo ID do pedido usado como external_reference.
     const orderId = String(order.id || "").trim();
 
     if (!orderId) {
