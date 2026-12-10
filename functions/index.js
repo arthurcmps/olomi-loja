@@ -763,73 +763,18 @@ exports.createorder = onCall(
 
             const orderData = await db.runTransaction(
                 async (transaction) => {
-                    // A mesma tentativa nunca cria um segundo pedido.
-                    const attemptDoc = await transaction.get(attemptRef);
-
-                    if (attemptDoc.exists) {
-                        const previousAttempt = attemptDoc.data();
-
-                        if (
-                            previousAttempt.fingerprint !==
-                            attemptFingerprint
-                        ) {
-                            throw new HttpsError(
-                                "failed-precondition",
-                                "Esta tentativa já está vinculada a outros dados. Consulte Meus Pedidos antes de iniciar outra compra."
-                            );
+                    const existingAttempt = await guardCheckoutAttempt(
+                        transaction,
+                        {
+                            attemptRef,
+                            activeCheckoutRef,
+                            attemptFingerprint,
+                            db,
                         }
-
-                        return {
-                            reused: true,
-                            orderId: String(previousAttempt.orderId || ""),
-                        };
-                    }
-
-                    // Um usuário não pode abrir outra cobrança enquanto
-                    // existir uma reserva anterior ativa ou em revisão.
-                    const activeCheckoutDoc = await transaction.get(
-                        activeCheckoutRef
                     );
 
-                    if (activeCheckoutDoc.exists) {
-                        const activeOrderId = String(
-                            activeCheckoutDoc.data()?.orderId || ""
-                        ).trim();
-
-                        if (activeOrderId) {
-                            const activeOrderRef = db
-                                .collection("orders")
-                                .doc(activeOrderId);
-
-                            const activeOrderDoc = await transaction.get(
-                                activeOrderRef
-                            );
-
-                            if (activeOrderDoc.exists) {
-                                const activeOrder = activeOrderDoc.data();
-
-                                const paidAndConsumed =
-                                    activeOrder.status === "paid" &&
-                                    activeOrder.reservation?.status === "consumed";
-
-                                const definitivelyClosed =
-                                    activeOrder.reservation?.status === "released" &&
-                                    (
-                                        activeOrder.status === "cancelled" ||
-                                        ["rejected", "cancelled"].includes(
-                                            String(activeOrder.paymentStatus || "")
-                                                .toLowerCase()
-                                        )
-                                    );
-
-                                if (!paidAndConsumed && !definitivelyClosed) {
-                                    throw new HttpsError(
-                                        "aborted",
-                                        "Já existe uma tentativa de pagamento em andamento para sua conta. Consulte Meus Pedidos antes de tentar novamente."
-                                    );
-                                }
-                            }
-                        }
+                    if (existingAttempt) {
+                        return existingAttempt;
                     }
 
                     const productDocs = await transaction.getAll(
@@ -2291,6 +2236,8 @@ exports.webhookpagamento = onRequest(
 // ============================================================
 
 const { createPaymentLookup } = require("./payment_reconciliation");
+const { createCheckoutIdempotencyGuard } = require("./checkout_idempotency");
+const guardCheckoutAttempt = createCheckoutIdempotencyGuard({ HttpsError });
 
 const getPaymentForReconciliation = createPaymentLookup({
     axios,
