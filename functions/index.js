@@ -409,6 +409,9 @@ async function settleApprovedOrder(orderId, paymentInfo) {
                     paymentReviewReason:
                         "product_not_found",
                     paymentReviewAt: Timestamp.now(),
+                    "reservation.status": "review_required",
+                    "reservation.reviewReason": "product_not_found",
+                    "reservation.reviewAt": Timestamp.now(),
                 });
 
                 return {
@@ -437,6 +440,9 @@ async function settleApprovedOrder(orderId, paymentInfo) {
                     paymentReviewReason:
                         "insufficient_inventory",
                     paymentReviewAt: Timestamp.now(),
+                    "reservation.status": "review_required",
+                    "reservation.reviewReason": "insufficient_inventory",
+                    "reservation.reviewAt": Timestamp.now(),
                 });
 
                 return {
@@ -466,6 +472,9 @@ async function settleApprovedOrder(orderId, paymentInfo) {
                 paymentReviewReason:
                     "reserved_coupon_inconsistent",
                 paymentReviewAt: Timestamp.now(),
+                "reservation.status": "review_required",
+                "reservation.reviewReason": "reserved_coupon_inconsistent",
+                "reservation.reviewAt": Timestamp.now(),
             });
 
             return {
