@@ -550,7 +550,8 @@ async function updatePaymentMetadataIfUnprocessed(
         if (
             order.status !== "pending" ||
             order.reservation?.status !== "active" ||
-            order.paymentStatus !== "creating"
+            !["creating", "creation_unknown", "pending", "in_process", "authorized"]
+                .includes(String(order.paymentStatus || "").toLowerCase())
         ) {
             return false;
         }
@@ -1079,10 +1080,34 @@ exports.createorder = onCall(
             );
         }
 
+        const checkoutAttemptId = String(
+            request.data?.checkoutAttemptId || ""
+        ).trim().toLowerCase();
+
+        if (
+            !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(
+                checkoutAttemptId
+            )
+        ) {
+            throw new HttpsError(
+                "invalid-argument",
+                "Identificação da tentativa de checkout inválida."
+            );
+        }
+
         const reservationDurationMs = 60 * 60 * 1000;
 
         try {
             const orderRef = db.collection("orders").doc();
+            const userRef = db.collection("users").doc(userId);
+
+            const attemptRef = userRef
+                .collection("checkoutAttempts")
+                .doc(checkoutAttemptId);
+
+            const activeCheckoutRef = userRef
+                .collection("checkoutState")
+                .doc("active");
 
             // ============================================================
             // NORMALIZA E AGRUPA PRODUTOS REPETIDOS
@@ -1133,6 +1158,42 @@ exports.createorder = onCall(
                 ? db.collection("coupons").doc(couponCode)
                 : null;
 
+            // O fingerprint vincula a chave à intenção de compra.
+            // O token do cartão nunca é armazenado nem incluído no hash.
+            const fingerprintPayload = {
+                items: normalizedItems
+                    .slice()
+                    .sort((a, b) => a.id.localeCompare(b.id)),
+                customer: {
+                    name: String(customer?.name || "").trim(),
+                    phone: String(customer?.phone || "").trim(),
+                    email: String(customer?.email || "")
+                        .trim()
+                        .toLowerCase(),
+                    address: {
+                        cep: String(customer?.address?.cep || "").trim(),
+                        street: String(customer?.address?.street || "").trim(),
+                        number: String(customer?.address?.number || "").trim(),
+                        complement: String(customer?.address?.complement || "").trim(),
+                        neighborhood: String(customer?.address?.neighborhood || "").trim(),
+                        city: String(customer?.address?.city || "").trim(),
+                        state: String(customer?.address?.state || "").trim(),
+                    },
+                },
+                shipping: {
+                    quoteId,
+                    method: selectedShippingMethod,
+                },
+                couponCode,
+                paymentMethodId,
+                installments: Number(payment?.installments || 1),
+            };
+
+            const attemptFingerprint = crypto
+                .createHash("sha256")
+                .update(JSON.stringify(fingerprintPayload))
+                .digest("hex");
+
             const reservationExpiresAt = Timestamp.fromMillis(
                 Date.now() + reservationDurationMs
             );
@@ -1144,6 +1205,75 @@ exports.createorder = onCall(
 
             const orderData = await db.runTransaction(
                 async (transaction) => {
+                    // A mesma tentativa nunca cria um segundo pedido.
+                    const attemptDoc = await transaction.get(attemptRef);
+
+                    if (attemptDoc.exists) {
+                        const previousAttempt = attemptDoc.data();
+
+                        if (
+                            previousAttempt.fingerprint !==
+                            attemptFingerprint
+                        ) {
+                            throw new HttpsError(
+                                "failed-precondition",
+                                "Esta tentativa já está vinculada a outros dados. Consulte Meus Pedidos antes de iniciar outra compra."
+                            );
+                        }
+
+                        return {
+                            reused: true,
+                            orderId: String(previousAttempt.orderId || ""),
+                        };
+                    }
+
+                    // Um usuário não pode abrir outra cobrança enquanto
+                    // existir uma reserva anterior ativa ou em revisão.
+                    const activeCheckoutDoc = await transaction.get(
+                        activeCheckoutRef
+                    );
+
+                    if (activeCheckoutDoc.exists) {
+                        const activeOrderId = String(
+                            activeCheckoutDoc.data()?.orderId || ""
+                        ).trim();
+
+                        if (activeOrderId) {
+                            const activeOrderRef = db
+                                .collection("orders")
+                                .doc(activeOrderId);
+
+                            const activeOrderDoc = await transaction.get(
+                                activeOrderRef
+                            );
+
+                            if (activeOrderDoc.exists) {
+                                const activeOrder = activeOrderDoc.data();
+
+                                const paidAndConsumed =
+                                    activeOrder.status === "paid" &&
+                                    activeOrder.reservation?.status === "consumed";
+
+                                const definitivelyClosed =
+                                    activeOrder.reservation?.status === "released" &&
+                                    (
+                                        activeOrder.status === "cancelled" ||
+                                        ["rejected", "cancelled"].includes(
+                                            String(activeOrder.paymentStatus || "")
+                                                .toLowerCase()
+                                        )
+                                    );
+
+                                if (!paidAndConsumed && !definitivelyClosed) {
+                                    throw new HttpsError(
+                                        "aborted",
+                                        "Já existe uma tentativa de pagamento em andamento para sua conta. Consulte Meus Pedidos antes de tentar novamente."
+                                    );
+                                }
+                            }
+                        }
+                    }
+
                     const productDocs = await transaction.getAll(
                         ...productRefs
                     );
@@ -1465,6 +1595,7 @@ exports.createorder = onCall(
 
                         status: "pending",
 
+                        checkoutAttemptId,
                         paymentStatus: "creating",
                         paymentId: null,
 
@@ -1485,13 +1616,207 @@ exports.createorder = onCall(
 
                     transaction.set(orderRef, newOrderData);
 
+                    transaction.set(attemptRef, {
+                        orderId: orderRef.id,
+                        fingerprint: attemptFingerprint,
+                        status: "creating",
+                        createdAt: Timestamp.now(),
+                        updatedAt: Timestamp.now(),
+                    });
+
+                    transaction.set(activeCheckoutRef, {
+                        orderId: orderRef.id,
+                        attemptId: checkoutAttemptId,
+                        status: "active",
+                        updatedAt: Timestamp.now(),
+                    });
+
                     return {
+                        reused: false,
+                        orderId: orderRef.id,
                         items: itemsForOrder,
                         total: valorTotalFinal,
                         expiresAt: reservationExpiresAt,
                     };
                 }
             );
+
+            // Repetição da mesma tentativa: recuperar o pagamento existente,
+            // sem chamar Payment.create novamente.
+            if (orderData.reused) {
+                if (!orderData.orderId) {
+                    throw new HttpsError(
+                        "internal",
+                        "A tentativa anterior não possui pedido associado."
+                    );
+                }
+
+                const existingOrderRef = db
+                    .collection("orders")
+                    .doc(orderData.orderId);
+
+                const existingOrderDoc = await existingOrderRef.get();
+
+                if (!existingOrderDoc.exists) {
+                    throw new HttpsError(
+                        "internal",
+                        "O pedido da tentativa anterior não foi encontrado."
+                    );
+                }
+
+                const existingOrder = existingOrderDoc.data();
+                const existingPaymentStatus = String(
+                    existingOrder.paymentStatus || ""
+                ).toLowerCase();
+
+                if (
+                    existingOrder.status === "cancelled" ||
+                    ["rejected", "cancelled"].includes(existingPaymentStatus)
+                ) {
+                    return {
+                        status: "success",
+                        orderId: orderData.orderId,
+                        paymentStatus: existingPaymentStatus || "cancelled",
+                    };
+                }
+
+                if (
+                    existingOrder.status === "paid" &&
+                    existingOrder.reservation?.status === "consumed"
+                ) {
+                    return {
+                        status: "success",
+                        orderId: orderData.orderId,
+                        paymentStatus: "approved",
+                    };
+                }
+
+                try {
+                    const lookup = await getPaymentForReconciliation({
+                        ...existingOrder,
+                        id: orderData.orderId,
+                    });
+
+                    if (lookup.multiple) {
+                        await markPaymentForManualReview(
+                            orderData.orderId,
+                            "multiple_payments_found"
+                        );
+
+                        return {
+                            status: "processing",
+                            orderId: orderData.orderId,
+                            paymentStatus: "review_required",
+                        };
+                    }
+
+                    const recoveredPayment = lookup.payment;
+
+                    if (!recoveredPayment) {
+                        return {
+                            status: "processing",
+                            orderId: orderData.orderId,
+                            paymentStatus: existingPaymentStatus || "creating",
+                        };
+                    }
+
+                    const recoveredPaymentId = String(
+                        recoveredPayment.id || ""
+                    );
+
+                    const recoveredAmount = Number(
+                        recoveredPayment.transaction_amount
+                    );
+
+                    const recoveredCurrency = String(
+                        recoveredPayment.currency_id || ""
+                    ).toUpperCase();
+
+                    if (
+                        !recoveredPaymentId ||
+                        String(recoveredPayment.external_reference || "") !==
+                            orderData.orderId ||
+                        !Number.isFinite(recoveredAmount) ||
+                        Math.abs(recoveredAmount - Number(existingOrder.total)) > 0.01 ||
+                        recoveredCurrency !== "BRL"
+                    ) {
+                        await markPaymentForManualReview(
+                            orderData.orderId,
+                            "recovered_payment_mismatch",
+                            recoveredPayment
+                        );
+
+                        return {
+                            status: "processing",
+                            orderId: orderData.orderId,
+                            paymentStatus: "review_required",
+                        };
+                    }
+
+                    const recoveredStatus = String(
+                        recoveredPayment.status || "pending"
+                    ).toLowerCase();
+
+                    await updatePaymentMetadataIfUnprocessed(
+                        existingOrderRef,
+                        {
+                            paymentId: recoveredPaymentId,
+                            paymentStatus: recoveredStatus,
+                            paymentDetail: String(
+                                recoveredPayment.status_detail || ""
+                            ),
+                            paymentUpdatedAt: Timestamp.now(),
+                        }
+                    );
+
+                    if (recoveredStatus === "approved") {
+                        await settleApprovedOrder(
+                            orderData.orderId,
+                            recoveredPayment
+                        );
+                    } else if (
+                        recoveredStatus === "rejected" ||
+                        recoveredStatus === "cancelled"
+                    ) {
+                        await releaseOrderReservation(
+                            orderData.orderId,
+                            "payment_" + recoveredStatus,
+                            recoveredStatus,
+                            "cancelled"
+                        );
+                    }
+
+                    await attemptRef.set(
+                        {
+                            status: recoveredStatus,
+                            paymentId: recoveredPaymentId,
+                            updatedAt: Timestamp.now(),
+                        },
+                        { merge: true }
+                    );
+
+                    return {
+                        status: "success",
+                        orderId: orderData.orderId,
+                        paymentStatus: recoveredStatus,
+                        paymentResponse: recoveredPayment,
+                    };
+                } catch (recoveryError) {
+                    logger.warn(
+                        "Não foi possível recuperar a tentativa anterior de pagamento.",
+                        {
+                            orderId: orderData.orderId,
+                            message: recoveryError?.message,
+                        }
+                    );
+
+                    return {
+                        status: "processing",
+                        orderId: orderData.orderId,
+                        paymentStatus: "creation_unknown",
+                    };
+                }
+            }
 
             // ============================================================
             // MERCADO PAGO: FORA DA TRANSAÇÃO DO FIRESTORE
@@ -1573,6 +1898,14 @@ exports.createorder = onCall(
                     }
                 );
 
+                await attemptRef.set(
+                    {
+                        status: "creation_unknown",
+                        updatedAt: Timestamp.now(),
+                    },
+                    { merge: true }
+                );
+
                 throw new HttpsError(
                     "aborted",
                     "Não foi possível confirmar a resposta do pagamento. Sua reserva foi mantida temporariamente. Consulte Meus Pedidos antes de tentar novamente."
@@ -1601,6 +1934,15 @@ exports.createorder = onCall(
 
                     paymentUpdatedAt: Timestamp.now(),
                 }
+            );
+
+            await attemptRef.set(
+                {
+                    status: finalPaymentStatus,
+                    paymentId: mpResponse.id || null,
+                    updatedAt: Timestamp.now(),
+                },
+                { merge: true }
             );
 
             // Respostas definitivas de recusa/cancelamento não precisam
