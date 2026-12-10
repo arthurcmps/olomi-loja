@@ -1285,7 +1285,8 @@ exports.createorder = onCall(
                             orderData.orderId,
                             "payment_" + recoveredStatus,
                             recoveredStatus,
-                            "cancelled"
+                            "cancelled",
+                            recoveredPaymentId
                         );
                     }
 
@@ -1460,7 +1461,8 @@ exports.createorder = onCall(
                     orderRef.id,
                     `payment_${finalPaymentStatus}`,
                     finalPaymentStatus,
-                    "cancelled"
+                    "cancelled",
+                    mpResponse.id
                 );
             }
 
@@ -2085,7 +2087,8 @@ exports.webhookpagamento = onRequest(
                     orderId,
                     `payment_${paymentStatus}`,
                     paymentStatus,
-                    "cancelled"
+                    "cancelled",
+                    paymentInfo.id
                 );
 
                 logger.info(
@@ -2149,8 +2152,34 @@ exports.webhookpagamento = onRequest(
                     return;
                 }
 
+                const currentPaymentId = String(
+                    currentOrder.paymentId ?? ""
+                ).trim();
+                const incomingPaymentId = String(
+                    paymentInfo.id ?? ""
+                ).trim();
+
+                // Revalida a identidade dentro da transação: outro webhook
+                // pode ter associado um pagamento após a leitura inicial.
+                if (
+                    currentPaymentId &&
+                    currentPaymentId !== incomingPaymentId
+                ) {
+                    transaction.update(orderRef, {
+                        status: "payment_review_required",
+                        paymentReviewReason: "different_payment_id",
+                        paymentReviewAt: Timestamp.now(),
+                        receivedPaymentId: incomingPaymentId,
+                        receivedPaymentStatus: paymentStatus,
+                        "reservation.status": "review_required",
+                        "reservation.reviewReason": "different_payment_id",
+                        "reservation.reviewAt": Timestamp.now(),
+                    });
+                    return;
+                }
+
                 transaction.update(orderRef, {
-                    paymentId: String(paymentInfo.id),
+                    paymentId: incomingPaymentId,
                     paymentStatus,
                     paymentDetail: String(
                         paymentInfo.status_detail || ""
@@ -2462,7 +2491,8 @@ async function reconcileExpiredOrder(orderId, orderData) {
                 orderId,
                 `payment_${paymentStatus}`,
                 paymentStatus,
-                "cancelled"
+                "cancelled",
+                paymentInfo.id
             );
 
         return {
@@ -2571,7 +2601,8 @@ async function reconcileExpiredOrder(orderId, orderData) {
                     orderId,
                     `payment_${confirmedStatus}`,
                     confirmedStatus,
-                    "cancelled"
+                    "cancelled",
+                    confirmedPayment.id
                 );
 
             return {
