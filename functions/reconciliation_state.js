@@ -4,148 +4,126 @@
 function createReconciliationStateService({
     getFirestore,
     Timestamp,
-    now = () => Date.now(),
+    nowProvider = () => Date.now(),
 }) {
     if (
         typeof getFirestore !== "function" ||
         !Timestamp ||
-        typeof now !== "function"
+        typeof nowProvider !== "function"
     ) {
         throw new TypeError("Reconciliation state dependencies are required.");
     }
 
     async function registerPaymentNotFound(orderId) {
-    const db = getFirestore();
+        const db = getFirestore();
+        const orderRef = db.collection("orders").doc(orderId);
+        const currentTime = nowProvider();
 
-    const orderRef = db
-        .collection("orders")
-        .doc(orderId);
+        const minimumIntervalMs = 4 * 60 * 1000;
+        const minimumGraceMs = 30 * 60 * 1000;
+        const requiredMisses = 3;
 
-    const now = now();
+        return db.runTransaction(async (transaction) => {
+            const orderDoc = await transaction.get(orderRef);
 
-    const minimumIntervalMs = 4 * 60 * 1000;
-    const minimumGraceMs = 30 * 60 * 1000;
-    const requiredMisses = 3;
+            if (!orderDoc.exists) {
+                return { shouldRelease: false, reason: "order_not_found" };
+            }
 
-    return db.runTransaction(async (transaction) => {
-        const orderDoc = await transaction.get(orderRef);
+            const order = orderDoc.data();
 
-        if (!orderDoc.exists) {
+            if (
+                order.reservation?.status !== "active" ||
+                order.status !== "pending"
+            ) {
+                return {
+                    shouldRelease: false,
+                    reason: "reservation_not_active",
+                };
+            }
+
+            const expiresAt =
+                order.reservation?.expiresAt?.toMillis?.();
+
+            if (!expiresAt || currentTime < expiresAt) {
+                return {
+                    shouldRelease: false,
+                    reason: "reservation_not_expired",
+                };
+            }
+
+            const reconciliation = order.reconciliation || {};
+            const lastNotFoundAt =
+                reconciliation.lastNotFoundAt?.toMillis?.() || 0;
+
+            let notFoundCount = Number(
+                reconciliation.notFoundCount || 0
+            );
+
+            // Evita contar repetidamente dentro da mesma janela.
+            if (currentTime - lastNotFoundAt >= minimumIntervalMs) {
+                notFoundCount += 1;
+
+                transaction.update(orderRef, {
+                    "reconciliation.notFoundCount": notFoundCount,
+                    "reconciliation.lastNotFoundAt":
+                        Timestamp.fromMillis(currentTime),
+                    "reconciliation.lastAttemptAt":
+                        Timestamp.fromMillis(currentTime),
+                });
+            }
+
+            const gracePeriodPassed =
+                currentTime - expiresAt >= minimumGraceMs;
+
             return {
-                shouldRelease: false,
-                reason: "order_not_found",
-            };
-        }
-
-        const order = orderDoc.data();
-
-        if (
-            order.reservation?.status !== "active" ||
-            order.status !== "pending"
-        ) {
-            return {
-                shouldRelease: false,
-                reason: "reservation_not_active",
-            };
-        }
-
-        const expiresAt =
-            order.reservation?.expiresAt?.toMillis?.();
-
-        if (
-            !expiresAt ||
-            now < expiresAt
-        ) {
-            return {
-                shouldRelease: false,
-                reason: "reservation_not_expired",
-            };
-        }
-
-        const reconciliation =
-            order.reconciliation || {};
-
-        const lastNotFoundAt =
-            reconciliation.lastNotFoundAt?.toMillis?.() || 0;
-
-        let notFoundCount = Number(
-            reconciliation.notFoundCount || 0
-        );
-
-        // Evita incrementar várias vezes na mesma janela.
-        if (
-            now - lastNotFoundAt >= minimumIntervalMs
-        ) {
-            notFoundCount += 1;
-
-            transaction.update(orderRef, {
-                "reconciliation.notFoundCount":
-                    notFoundCount,
-
-                "reconciliation.lastNotFoundAt":
-                    Timestamp.fromMillis(now()),
-
-                "reconciliation.lastAttemptAt":
-                    Timestamp.fromMillis(now()),
-            });
-        }
-
-        const gracePeriodPassed =
-            now - expiresAt >= minimumGraceMs;
-
-        return {
-            shouldRelease:
-                notFoundCount >= requiredMisses &&
+                shouldRelease:
+                    notFoundCount >= requiredMisses &&
+                    gracePeriodPassed,
+                notFoundCount,
                 gracePeriodPassed,
-
-            notFoundCount,
-            gracePeriodPassed,
-        };
-    });
-}
+            };
+        });
+    }
 
     async function scheduleNextReconciliationAttempt(orderId) {
-    const db = getFirestore();
+        const db = getFirestore();
+        const orderRef = db.collection("orders").doc(orderId);
+        const currentTime = nowProvider();
 
-    const orderRef = db
-        .collection("orders")
-        .doc(orderId);
+        const nextAttemptAt = Timestamp.fromMillis(
+            currentTime + 5 * 60 * 1000
+        );
 
-    const now = now();
+        return db.runTransaction(async (transaction) => {
+            const orderDoc = await transaction.get(orderRef);
 
-    const nextAttemptAt = Timestamp.fromMillis(
-        now + 5 * 60 * 1000
-    );
+            if (!orderDoc.exists) {
+                return false;
+            }
 
-    return db.runTransaction(async (transaction) => {
-        const orderDoc = await transaction.get(orderRef);
+            const order = orderDoc.data();
+            const expiresAt =
+                order.reservation?.expiresAt?.toMillis?.();
 
-        if (!orderDoc.exists) {
-            return false;
-        }
+            if (
+                order.reservation?.status !== "active" ||
+                order.status !== "pending" ||
+                !expiresAt ||
+                currentTime < expiresAt
+            ) {
+                return false;
+            }
 
-        const order = orderDoc.data();
+            transaction.update(orderRef, {
+                "reconciliation.nextAttemptAt": nextAttemptAt,
+                "reconciliation.lastAttemptAt":
+                    Timestamp.fromMillis(currentTime),
+            });
 
-        const expiresAt =
-            order.reservation?.expiresAt?.toMillis?.();
-
-        if (
-            order.reservation?.status !== "active" ||
-            order.status !== "pending" ||
-            !expiresAt ||
-            now < expiresAt
-        ) {
-            return false;
-        }
-
-        transaction.update(orderRef, {
-            "reconciliation.nextAttemptAt": nextAttemptAt,
-            "reconciliation.lastAttemptAt": Timestamp.fromMillis(now),
+            return true;
         });
-
-        return true;
-    });
-}
+    }
 
     return {
         registerPaymentNotFound,
