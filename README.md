@@ -87,7 +87,6 @@ olomi-loja/
 │   └── workflows/
 │       ├── firebase-hosting-merge.yml
 │       ├── firebase-hosting-pull-request.yml
-│       ├── firebase-preview.yml
 │       └── functions-tests.yml
 ├── firebase.json
 ├── firestore.rules
@@ -910,7 +909,12 @@ Não realize pagamento real sem autorização e sem confirmar ambiente e valores
 
 ### Publicação automatizada e escopo
 
-O workflow **.github/workflows/functions-tests.yml** valida sintaxe e executa testes com Firestore/Storage Emulator em Pull Requests direcionadas à **main**. O workflow de publicação do Hosting é separado e não publica automaticamente Cloud Functions.
+Os workflows atuais são:
+- **firebase-hosting-merge.yml:** publica o Firebase Hosting em push na **main**.
+- **firebase-hosting-pull-request.yml:** cria um canal de preview para Pull Requests abertas no mesmo repositório.
+- **functions-tests.yml:** valida sintaxe e executa testes com Firestore/Storage Emulator em push na **main** e em Pull Requests direcionadas à **main**.
+
+A publicação do Hosting é separada e não publica automaticamente Cloud Functions. O workflow de preview acionado pela antiga branch **tests** foi removido por depender de uma branch inexistente e duplicar a validação de preview das Pull Requests.
 
 O deploy das funções deve ser seletivo e explícito. Para atualizar apenas webhook e reconciliação, o comando utilizado foi:
 
