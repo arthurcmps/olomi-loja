@@ -244,9 +244,9 @@ Set-Location ".\olomi-loja"
 Se já estiver clonado:
 
 ~~~powershell
-Set-Location "C:\Users\Public\Documents\Projetos\olomi-nova"
+Set-Location "C:\Users\Public\Documents\Projetos\olomi-loja"
 git status
-git pull origin main
+git pull --ff-only origin main
 ~~~
 
 Confira alterações locais antes de atualizar. Não use **git reset --hard**, **git clean** ou comandos destrutivos sem entender o que será perdido.
