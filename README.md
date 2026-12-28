@@ -26,9 +26,11 @@ A aplicação não utiliza framework de frontend: as páginas são HTML, CSS e J
 
 Esta documentação descreve o código versionado no repositório no momento de sua elaboração. Ela não substitui a verificação do Firebase, das credenciais, dos painéis de integração ou do comportamento em produção.
 
-- Cloud Functions ativas no código: **atualizarMetricas**, **notificarNovoPedido**, **createorder**, **calcularfrete** e **validarcupom**.
-- O bloco **webhookpagamento** está comentado em **functions/index.js** e não é uma função ativa.
-- Secrets declarados no código: **MERCADOPAGO_ACCESS_TOKEN** e **SUPERFRETE_TOKEN**.
+- Cloud Functions exportadas pelo backend: **atualizarMetricas**, **notificarNovoPedido**, **createorder**, **calcularfrete**, **validarcupom**, **webhookpagamento** e **reconciliarPagamentos**.
+- O webhook Mercado Pago é implementado em **functions/mercadopago_webhook_handler.js**, com validação de assinatura isolada em **functions/mercadopago_webhook_signature.js**.
+- A reconciliação automática é implementada em **functions/payment_reconciliation.js** e agendada a cada cinco minutos em **America/Sao_Paulo**.
+- Secrets declarados em **functions/index.js**: **MERCADOPAGO_ACCESS_TOKEN**, **MERCADOPAGO_WEBHOOK_SECRET** e **SUPERFRETE_TOKEN**. Não documentar nem compartilhar valores desses secrets.
+- A suíte de backend contém testes unitários, testes de integração com emuladores e testes das regras Firestore/Storage.
 - Firebase Project ID: **olomi-428be**.
 - Firestore: localização **nam5**.
 - Região das funções callable: **southamerica-east1**.
@@ -78,9 +80,15 @@ Navegador
 ## 3. Estrutura do repositório
 
 ~~~text
-olomi-nova/
+olomi-loja/
 ├── .firebaserc
 ├── .gitignore
+├── .github/
+│   └── workflows/
+│       ├── firebase-hosting-merge.yml
+│       ├── firebase-hosting-pull-request.yml
+│       ├── firebase-preview.yml
+│       └── functions-tests.yml
 ├── firebase.json
 ├── firestore.rules
 ├── firestore.indexes.json
@@ -92,7 +100,27 @@ olomi-nova/
 │   ├── index.js
 │   ├── package.json
 │   ├── package-lock.json
-│   └── index.js.webhook-pendente
+│   ├── checkout_idempotency.js
+│   ├── order_reservations.js
+│   ├── payment_reconciliation.js
+│   ├── reconciliation_state.js
+│   ├── mercadopago_webhook_handler.js
+│   ├── mercadopago_webhook_signature.js
+│   ├── index.js.webhook-pendente
+│   ├── test/
+│   │   ├── checkout_idempotency.test.js
+│   │   ├── firebase_rules.test.js
+│   │   ├── mercadopago_webhook_handler.test.js
+│   │   ├── mercadopago_webhook_signature.test.js
+│   │   ├── order_reservations.test.js
+│   │   ├── payment_reconciliation.test.js
+│   │   └── reconciliation_state.test.js
+│   └── tools/
+│       ├── diagnose-legacy-payments.js
+│       ├── diagnose-order-age.js
+│       ├── diagnose-reconciliation.js
+│       ├── inspect-legacy-orders.js
+│       └── migrate-reconciliation.js
 ├── public/
 │   ├── index.html
 │   ├── admin.html
@@ -209,16 +237,16 @@ No PowerShell:
 
 ~~~powershell
 Set-Location "C:\Users\Public\Documents\Projetos"
-git clone https://github.com/arthurcmps/olomi-nova.git
-Set-Location ".\olomi-nova"
+git clone https://github.com/arthurcmps/olomi-loja.git
+Set-Location ".\olomi-loja"
 ~~~
 
 Se já estiver clonado:
 
 ~~~powershell
-Set-Location "C:\Users\Public\Documents\Projetos\olomi-nova"
+Set-Location "C:\Users\Public\Documents\Projetos\olomi-loja"
 git status
-git pull origin main
+git pull --ff-only origin main
 ~~~
 
 Confira alterações locais antes de atualizar. Não use **git reset --hard**, **git clean** ou comandos destrutivos sem entender o que será perdido.
@@ -452,6 +480,32 @@ Armazena configurações públicas da loja usadas para personalização visual, 
 
 Arquivo principal: **functions/index.js**. O backend utiliza Firebase Functions v2, Firebase Admin SDK, Axios e SDK Node do Mercado Pago. Node declarado: 24.
 
+### Organização dos módulos e testes
+
+O backend separa responsabilidades em módulos para reduzir acoplamento:
+
+- **checkout_idempotency.js:** controles de idempotência do checkout.
+- **order_reservations.js:** reservas e liberação/consumo de estoque e cupom.
+- **payment_reconciliation.js:** reconciliação de pagamentos e estados de pedidos.
+- **reconciliation_state.js:** estado e cálculo de próximas tentativas da reconciliação.
+- **mercadopago_webhook_handler.js:** processamento e validações de notificações de pagamento.
+- **mercadopago_webhook_signature.js:** validação da assinatura do webhook.
+- **test/**: testes automatizados dos módulos, do webhook e das regras Firebase.
+
+Comandos de teste (executar dentro de **functions**):
+
+~~~powershell
+npm.cmd test
+~~~
+
+Os testes que dependem de Firestore/Storage Emulator devem ser executados com os emuladores. Exemplo reproduzível usado na validação local/CI, com Firebase CLI fixada:
+
+~~~powershell
+npx.cmd --yes firebase-tools@16.0.1 --config ..\\firebase.json emulators:exec --only firestore,storage --project demo-olomi-rules "npm test"
+~~~
+
+A suíte completa validada na consolidação de 28/12/2026 teve **57 testes aprovados, 0 falhas e 0 ignorados**. Esse resultado é um registro daquela execução, não uma garantia de que execuções futuras continuarão passando.
+
 ### validarcupom
 
 **Tipo:** callable.
@@ -545,17 +599,34 @@ Fluxo:
 
 Falhas de notificação são capturadas. A notificação não deve invalidar a criação do pedido.
 
-### webhookpagamento — não ativo
+### webhookpagamento
 
-Existe um bloco de código de webhook, mas está comentado e não é exportado como função ativa.
+**Tipo:** HTTP (Cloud Functions v2). **Região:** southamerica-east1. **Secrets:** MERCADOPAGO_ACCESS_TOKEN e MERCADOPAGO_WEBHOOK_SECRET.
 
-- Não conte com esse webhook para atualizar pedidos.
-- Não considere que pagamentos pendentes serão confirmados automaticamente por esse endpoint.
-- Antes de ativar, revise validação da origem, consulta direta à API Mercado Pago, idempotência, estados aceitos e atualização segura do pedido.
-- Configure URL e eventos no painel Mercado Pago somente depois de publicar e testar.
-- Teste PIX pendente, aprovado, recusado, cancelado e notificações repetidas.
+O endpoint recebe notificações do Mercado Pago e delega o processamento a **functions/mercadopago_webhook_handler.js**. A validação criptográfica da assinatura fica isolada em **functions/mercadopago_webhook_signature.js**.
 
-Atualmente, **createorder** define status inicial paid quando a resposta síncrona do Mercado Pago vem como approved; nos demais casos, registra pending. Isso não substitui webhook para eventos posteriores.
+Controles documentados no fluxo:
+- Aceita requisições POST e rejeita outros métodos.
+- Processa notificações do tipo payment.
+- Valida assinatura HMAC e os identificadores da notificação.
+- Consulta o pagamento diretamente na API do Mercado Pago; não confia apenas no corpo recebido.
+- Confere associação entre pagamento e pedido, referência externa, valor e moeda BRL.
+- Evita associar um segundo pagamento a um pedido que já possui outro identificador.
+- Pagamento aprovado liquida a reserva; pagamento rejeitado/cancelado libera a reserva conforme o fluxo de pedidos.
+- Estornos, chargebacks e disputas são encaminhados para revisão manual, sem liberação automática indevida.
+- Estados pendentes ou não tratados não devem ser considerados aprovação.
+
+A URL atualmente publicada e conferida na configuração do Mercado Pago é **https://webhookpagamento-ov4xbffcta-rj.a.run.app**. Confirme o endpoint no Firebase/GCP e no painel Mercado Pago antes de qualquer alteração, pois URLs podem mudar em novos projetos ou ambientes.
+
+A existência do endpoint e testes automatizados não substituem a validação operacional de uma notificação legítima, assinada, recebida e processada de ponta a ponta. O histórico de entrega no painel Mercado Pago e os logs de produção devem ser usados para comprovar essa etapa.
+
+### reconciliarPagamentos
+
+**Tipo:** agendada (Cloud Functions v2). **Região:** southamerica-east1. **Frequência:** a cada cinco minutos, fuso America/Sao_Paulo. **Secret:** MERCADOPAGO_ACCESS_TOKEN.
+
+A rotina consulta pedidos com reserva ativa e próxima tentativa de reconciliação vencida. Ela consulta o estado do pagamento no Mercado Pago e aplica o tratamento correspondente, com limite de pedidos por execução e registro de resultados/erros nos logs.
+
+A reconciliação é uma proteção complementar ao webhook; não substitui a validação da notificação. A execução do agendamento, por si só, não comprova que existam pedidos elegíveis ou que um pagamento específico tenha sido conciliado.
 
 ## 8. Frontend e fluxos de negócio
 
@@ -648,19 +719,21 @@ Secrets declarados:
 
 | Secret | Utilização |
 |---|---|
-| MERCADOPAGO_ACCESS_TOKEN | Access Token privado usado por createorder |
+| MERCADOPAGO_ACCESS_TOKEN | Access Token privado usado por createorder, webhook e reconciliação |
+| MERCADOPAGO_WEBHOOK_SECRET | Segredo privado usado para validar a assinatura das notificações do webhook |
 | SUPERFRETE_TOKEN | Token privado usado por calcularfrete |
 
 Criar/atualizar:
 
 ~~~powershell
 firebase.cmd functions:secrets:set MERCADOPAGO_ACCESS_TOKEN
+firebase.cmd functions:secrets:set MERCADOPAGO_WEBHOOK_SECRET
 firebase.cmd functions:secrets:set SUPERFRETE_TOKEN
 ~~~
 
 O terminal solicita o valor. Não escreva tokens no código, README, mensagens, commits ou arquivos versionados. Depois de criar/atualizar um secret, publique novamente as funções que o utilizam.
 
-O webhook está comentado; não crie ou considere obrigatório um secret de webhook sem implementar e ativar o fluxo.
+O webhook está ativo no código e depende de **MERCADOPAGO_WEBHOOK_SECRET**. Nunca exiba ou armazene o valor do secret em arquivos versionados, logs ou mensagens.
 
 ### Chaves públicas e privadas
 
@@ -685,7 +758,7 @@ O frontend utiliza Payment Brick e envia dados ao backend. O backend monta a sol
 
 Não altere a Public Key sem confirmar ambiente de teste/produção. Nunca use Access Token no navegador.
 
-**Ponto pendente:** o webhook de atualização posterior está comentado. O ciclo de confirmação automática de pagamentos pendentes precisa ser tratado antes de considerar completa essa parte da integração.
+**Webhook e reconciliação:** o fluxo está implementado e publicado. Ainda assim, antes de considerar a integração operacionalmente comprovada, valide uma notificação legítima assinada no ambiente adequado e confira o processamento do pedido correspondente. Não faça pagamentos artificiais em produção.
 
 ### SuperFrete e Correios
 
@@ -811,6 +884,17 @@ Não realize pagamento real sem autorização e sem confirmar ambiente e valores
 - [ ] Clique abre painel e direciona ao pedido.
 - [ ] Token inválido é removido.
 
+## Fluxo Git e consolidação
+
+- **main** é a branch de referência estável.
+- Crie uma branch específica para cada correção, funcionalidade ou atualização documental.
+- Antes de atualizar a branch, confira `git status`, `git fetch` e a diferença entre a branch local e `origin/main`.
+- Não faça merge de branches antigas sem comparar commits e revisar os arquivos alterados.
+- Prefira Pull Request para revisão, CI e histórico de integração.
+- Não force push, não use `git reset --hard` e não execute `git clean` sem autorização e confirmação do impacto.
+- Preserve arquivos locais de backup e outros arquivos não rastreados; não os adicione ao Git sem revisão explícita.
+- Após a integração, sincronize a `main` local com `git pull --ff-only origin main` somente quando o diretório de trabalho estiver seguro.
+
 ## 12. Deploy e publicação
 
 ### Antes de publicar
@@ -823,6 +907,18 @@ Não realize pagamento real sem autorização e sem confirmar ambiente e valores
 6. Confirme secrets necessários.
 7. Revise regras relacionadas.
 8. Avalie impacto sobre pedidos em andamento.
+
+### Publicação automatizada e escopo
+
+O workflow **.github/workflows/functions-tests.yml** valida sintaxe e executa testes com Firestore/Storage Emulator em Pull Requests direcionadas à **main**. O workflow de publicação do Hosting é separado e não publica automaticamente Cloud Functions.
+
+O deploy das funções deve ser seletivo e explícito. Para atualizar apenas webhook e reconciliação, o comando utilizado foi:
+
+~~~powershell
+npx.cmd --yes firebase-tools@16.0.1 deploy --only functions:webhookpagamento,functions:reconciliarPagamentos --project olomi-428be
+~~~
+
+Não execute esse comando sem revisar a branch, o diff, o projeto Firebase e a necessidade real de publicação. Um deploy de Hosting não implica deploy de Cloud Functions.
 
 ### Deploy específico
 
@@ -1006,7 +1102,7 @@ Não repita pagamentos indiscriminadamente antes de verificar se a solicitação
 - Verifique se permaneceu pending.
 - Verifique se webhook foi implementado, publicado e configurado.
 
-No código atual, webhookpagamento está comentado. A ausência de atualização posterior de pagamento pendente pode estar relacionada à falta desse fluxo ativo.
+O webhook está implementado. Se um pedido não atualizar, confira a assinatura, os identificadores da notificação, a consulta do pagamento na API do Mercado Pago e os logs da função. A ausência de registros HTTP no período consultado significa apenas que não foi encontrada requisição correspondente naquele intervalo.
 
 ### Dashboard ou CRM não atualiza
 - Confirme se pedido passou para paid.
@@ -1110,10 +1206,10 @@ Faça backup ou confirme preservação dos dados antes de operações destrutiva
 
 Esta seção evita que alguém assuma que uma integração está concluída apenas porque existe código relacionado.
 
-1. **Webhook Mercado Pago:** webhookpagamento está comentado e não está ativo. Implementar, revisar e testar atualização posterior de pagamentos pendentes.
-2. **Notificações em dispositivos reais:** validar nos dispositivos/navegadores dos administradores permissão, registro do token e abertura do pedido.
-3. **Ambientes de pagamento:** confirmar quais credenciais e chaves correspondem a teste e produção.
-4. **Integrações externas:** confirmar nos painéis Mercado Pago e SuperFrete credenciais, permissões e configurações.
+1. **Validação ponta a ponta do Mercado Pago:** comprovar, em ambiente de teste apropriado, uma notificação legítima e assinada chegando ao webhook e atualizando o pedido corretamente. Não usar pagamento artificial em produção.
+2. **Observabilidade do webhook:** acompanhar histórico de entregas no painel Mercado Pago e correlacionar com logs HTTP/execução no Google Cloud.
+3. **Ambientes de pagamento:** manter documentada a separação entre credenciais, chaves e endpoints de teste e produção; nunca compartilhar valores secretos.
+4. **Notificações em dispositivos reais:** validar nos dispositivos/navegadores dos administradores permissão, registro do token e abertura do pedido, caso ainda não tenha sido concluído em todos os dispositivos suportados.
 5. **Emuladores:** validar conexão de cada módulo aos emuladores antes de afirmar que o ambiente local está isolado da produção.
 6. **Backup e restauração:** manter procedimento operacional de exportação e recuperação de Firestore e Storage. Versionamento do código não é backup dos dados dos clientes.
 
