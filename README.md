@@ -86,6 +86,8 @@ olomi-loja/
 ├── .github/
 │   └── workflows/
 │       ├── firebase-hosting-merge.yml
+│       ├── firebase-hosting-pull-request.yml
+│       ├── firebase-preview.yml
 │       └── functions-tests.yml
 ├── firebase.json
 ├── firestore.rules
