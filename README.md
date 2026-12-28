@@ -83,6 +83,10 @@ Navegador
 olomi-loja/
 ├── .firebaserc
 ├── .gitignore
+├── .github/
+│   └── workflows/
+│       ├── firebase-hosting-merge.yml
+│       └── functions-tests.yml
 ├── firebase.json
 ├── firestore.rules
 ├── firestore.indexes.json
@@ -94,7 +98,27 @@ olomi-loja/
 │   ├── index.js
 │   ├── package.json
 │   ├── package-lock.json
-│   └── index.js.webhook-pendente
+│   ├── checkout_idempotency.js
+│   ├── order_reservations.js
+│   ├── payment_reconciliation.js
+│   ├── reconciliation_state.js
+│   ├── mercadopago_webhook_handler.js
+│   ├── mercadopago_webhook_signature.js
+│   ├── index.js.webhook-pendente
+│   ├── test/
+│   │   ├── checkout_idempotency.test.js
+│   │   ├── firebase_rules.test.js
+│   │   ├── mercadopago_webhook_handler.test.js
+│   │   ├── mercadopago_webhook_signature.test.js
+│   │   ├── order_reservations.test.js
+│   │   ├── payment_reconciliation.test.js
+│   │   └── reconciliation_state.test.js
+│   └── tools/
+│       ├── diagnose-legacy-payments.js
+│       ├── diagnose-order-age.js
+│       ├── diagnose-reconciliation.js
+│       ├── inspect-legacy-orders.js
+│       └── migrate-reconciliation.js
 ├── public/
 │   ├── index.html
 │   ├── admin.html
