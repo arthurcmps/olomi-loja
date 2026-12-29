@@ -919,6 +919,18 @@ exports.createorder = onCall(
                             "Cotação de frete inválida ou expirada."
                         );
                     }
+                    const { hasMatchingShippingCep } = require("./shipping_quote_validation");
+
+                    if (!hasMatchingShippingCep({
+                        quoteCep: quote.cepDestino,
+                        deliveryCep: customer?.address?.cep,
+                    })) {
+                        throw new HttpsError(
+                            "failed-precondition",
+                            "O CEP do endereco nao corresponde ao CEP usado no calculo do frete. Calcule novamente."
+                        );
+                    }
+
 
                     // ----------------------------------------------------
                     // CONFERE SE O CARRINHO DA COTAÇÃO É O MESMO
