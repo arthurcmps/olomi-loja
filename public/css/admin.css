@@ -1542,7 +1542,6 @@ a {
 
 
 @media (max-width: 720px) {
-
     .admin-main {
         padding:
             0 17px 45px;
@@ -2034,7 +2033,6 @@ a {
 
 
 @media (max-width: 720px) {
-
     .products-toolbar {
         align-items: stretch;
 
@@ -2162,7 +2160,6 @@ a {
 }
 
 @media (max-width: 720px) {
-
     .product-editor-header {
         align-items: stretch;
         flex-direction: column;
@@ -2721,7 +2718,6 @@ a {
 
 
 @media (max-width: 720px) {
-
     .orders-toolbar {
         align-items: stretch;
 
@@ -3058,7 +3054,6 @@ a {
 
 
 @media (max-width: 720px) {
-
     .customers-toolbar {
         align-items: stretch;
 
@@ -3360,7 +3355,6 @@ a {
 
 
 @media (max-width: 720px) {
-
     .coupons-toolbar-actions {
         flex-direction: column;
     }
@@ -3759,7 +3753,6 @@ a {
 
 
 @media (max-width: 720px) {
-
     .settings-card-header {
         padding: 21px 20px;
     }
@@ -3807,7 +3800,6 @@ a {
    ========================================================= */
 
 @media (max-width: 720px) {
-
     #orders-table-wrapper {
         overflow-x: visible;
         padding: 0 17px 17px;
@@ -4058,7 +4050,6 @@ body.order-modal-open {
    ========================================================= */
 
 @media (max-width: 720px) {
-
     #order-details {
         padding: 12px;
 
@@ -4150,7 +4141,6 @@ body.order-modal-open {
    ========================================================= */
 
 @media (max-width: 720px) {
-
     .order-status-editor {
         align-items: stretch;
         flex-direction: column;
@@ -4259,7 +4249,6 @@ body.order-modal-open {
    ========================================================= */
 
 @media (max-width: 720px) {
-
     .order-status-select {
         width: 100%;
         min-width: 0;
@@ -4351,7 +4340,6 @@ body.product-modal-open {
    ========================================================= */
 
 @media (max-width: 720px) {
-
     #product-editor {
         padding: 12px;
 
@@ -4400,7 +4388,6 @@ body.product-modal-open {
    ========================================================= */
 
 @media (max-width: 720px) {
-
     #products-table-wrapper {
         overflow-x: visible;
         padding: 0 17px 17px;
@@ -4578,7 +4565,6 @@ body.product-modal-open {
    ========================================================= */
 
 @media (max-width: 720px) {
-
     #products-table-wrapper {
         box-sizing: border-box;
         width: 100%;
@@ -4814,33 +4800,82 @@ body.coupon-modal-open {
         text-transform: uppercase;
     }
 
-    #customers-table-wrapper .admin-table tbody td:nth-child(1)::before { content: "Cliente"; }
-    #customers-table-wrapper .admin-table tbody td:nth-child(2)::before { content: "E-mail"; }
-    #customers-table-wrapper .admin-table tbody td:nth-child(3)::before { content: "Telefone"; }
-    #customers-table-wrapper .admin-table tbody td:nth-child(4)::before { content: "Cidade / UF"; }
-    #customers-table-wrapper .admin-table tbody td:nth-child(5)::before { content: "Ações"; }
+    #customers-table-wrapper .admin-table tbody td:nth-child(1)::before {
+        content: "Cliente";
+    }
 
-    #coupons-table-wrapper .admin-table tbody td:nth-child(1)::before { content: "Código"; }
-    #coupons-table-wrapper .admin-table tbody td:nth-child(2)::before { content: "Desconto"; }
-    #coupons-table-wrapper .admin-table tbody td:nth-child(3)::before { content: "Valor mínimo"; }
-    #coupons-table-wrapper .admin-table tbody td:nth-child(4)::before { content: "Uso"; }
-    #coupons-table-wrapper .admin-table tbody td:nth-child(5)::before { content: "Status"; }
-    #coupons-table-wrapper .admin-table tbody td:nth-child(6)::before { content: "Ações"; }
+    #customers-table-wrapper .admin-table tbody td:nth-child(2)::before {
+        content: "E-mail";
+    }
+
+    #customers-table-wrapper .admin-table tbody td:nth-child(3)::before {
+        content: "Telefone";
+    }
+
+    #customers-table-wrapper .admin-table tbody td:nth-child(4)::before {
+        content: "Cidade / UF";
+    }
+
+    #customers-table-wrapper .admin-table tbody td:nth-child(5)::before {
+        content: "Ações";
+    }
+
+    #coupons-table-wrapper .admin-table tbody td:nth-child(1)::before {
+        content: "Código";
+    }
+
+    #coupons-table-wrapper .admin-table tbody td:nth-child(2)::before {
+        content: "Desconto";
+    }
+
+    #coupons-table-wrapper .admin-table tbody td:nth-child(3)::before {
+        content: "Valor mínimo";
+    }
+
+    #coupons-table-wrapper .admin-table tbody td:nth-child(4)::before {
+        content: "Uso";
+    }
+
+    #coupons-table-wrapper .admin-table tbody td:nth-child(5)::before {
+        content: "Status";
+    }
+
+    #coupons-table-wrapper .admin-table tbody td:nth-child(6)::before {
+        content: "Ações";
+    }
+
+    /* CLIENTES — IDENTIFICAÇÃO E QUEBRA DE TEXTO */
 
     #customers-table-wrapper .customer-table-name,
-    #customers-table-wrapper .customer-table-name > div:last-child {
+    #customers-table-wrapper .customer-table-name>div:last-child {
         flex: 1 1 0;
         width: 0;
         min-width: 0;
     }
 
+    #customers-table-wrapper .customer-table-name {
+        align-items: center;
+        gap: 12px;
+    }
+
     #customers-table-wrapper .customer-table-name strong,
-    #customers-table-wrapper .customer-table-name span,
-    #coupons-table-wrapper .coupon-table-code strong,
-    #coupons-table-wrapper .coupon-table-code span {
+    #customers-table-wrapper .customer-table-name span {
         overflow-wrap: anywhere;
         word-break: break-word;
-        text-align: right;
+        text-align: left;
+    }
+
+    #customers-table-wrapper .admin-table tbody td:first-child {
+        justify-content: flex-start;
+        text-align: left;
+    }
+
+    #customers-table-wrapper .admin-table tbody td:first-child::before {
+        display: none;
+    }
+
+    #customers-table-wrapper .admin-table tbody tr {
+        overflow: hidden;
     }
 
     #customers-table-wrapper .table-actions,
@@ -4854,7 +4889,25 @@ body.coupon-modal-open {
         min-width: 0;
     }
 
-    #customers-table-wrapper .table-action-button,
+    /* CUPONS — PRESERVAÇÃO DO COMPORTAMENTO ANTERIOR */
+
+    #coupons-table-wrapper .coupon-table-code strong,
+    #coupons-table-wrapper .coupon-table-code span {
+        overflow-wrap: anywhere;
+        word-break: break-word;
+        text-align: right;
+    }
+
+    /* AÇÕES DAS TABELAS */
+
+    #customers-table-wrapper .table-action-button {
+        min-width: 0;
+        min-height: 40px;
+        padding: 0 12px;
+        font-size: 9px;
+        border-radius: 8px;
+    }
+
     #coupons-table-wrapper .table-action-button {
         min-width: 0;
         min-height: 38px;
