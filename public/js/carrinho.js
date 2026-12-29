@@ -17,7 +17,7 @@ function safeImageUrl(value) {
     try {
         const url = new URL(value || '', window.location.href);
         if (url.protocol === 'https:' || url.protocol === 'http:') return url.href;
-    } catch (_) {}
+    } catch (_) { }
     return 'https://placehold.co/240x240/f3e5d0/351313?text=Olomi';
 }
 
@@ -68,7 +68,7 @@ if (btnCalcShipping) {
 
         const functionsBR = getFunctions(app, 'southamerica-east1');
         const calcularFreteFunction = httpsCallable(functionsBR, 'calcularfrete');
-        
+
         try {
             const result = await calcularFreteFunction({
                 cepDestino: cep,
@@ -106,12 +106,12 @@ if (btnCalcShipping) {
     `;
                 });
                 htmlOpcoes += '</div>';
-                shippingResult.innerHTML = htmlOpcoes;            
+                shippingResult.innerHTML = htmlOpcoes;
             } else {
                 shippingResult.innerHTML = `<div style="color: #e74c3c; margin-top: 1rem; padding: 1rem; border: 1px solid #ffcccc; border-radius: 8px; background-color: #fff9f9;">Indisponível no momento.</div>`;
             }
         } catch (error) {
-            shippingResult.innerHTML = `<span style="color: #e74c3c; display: block; margin-top: 1rem;">Erro ao consultar os Correios. Tente novamente.</span>`;
+            shippingResult.innerHTML = `<span style="color: #e74c3c; display: block; margin-top: 1rem;">Faça login na sua conta para consultar os valores do frete.</span>`;
         } finally {
             btnCalcShipping.disabled = false;
         }
@@ -192,7 +192,7 @@ function updateCart(productId, action) {
     } else if (action === 'remove') {
         cart.splice(itemIndex, 1);
     }
-    cartStore.set(cart); 
+    cartStore.set(cart);
 }
 
 if (itemsListEl) {
@@ -260,13 +260,13 @@ const renderPaymentBrick = async (totalFinal) => {
             }
         },
         callbacks: {
-            onReady: () => {},
+            onReady: () => { },
             onSubmit: ({ selectedPaymentMethod, formData }) => {
                 return new Promise(async (resolve, reject) => {
                     // RASTREADOR: Vai imprimir no painel (F12) o que o Mercado Pago gerou
-                    
 
-                    try { 
+
+                    try {
                         const user = auth.currentUser;
                         if (!user) {
                             showToast('Você precisa estar autenticado para finalizar a compra.', 'warning');
@@ -331,7 +331,7 @@ const renderPaymentBrick = async (totalFinal) => {
                             cupom: window.cupomAtivo,
                             payment: formData
                         });
-                        
+
                         // Validação estrita
                         if (result.data && result.data.status === 'success') {
                             const paymentStatus = String(result.data.paymentStatus || 'pending');
@@ -539,10 +539,10 @@ if (btnAplicarCupom) {
                 codigo,
                 items: itemsForCoupon
             });
-            
-            window.cupomAtivo = result.data; 
+
+            window.cupomAtivo = result.data;
             cupomResult.innerHTML = `<span style="color: #2ecc71; font-weight: bold;">✅ Desconto de ${BRL(result.data.desconto)} aplicado!</span>`;
-            renderCart(); 
+            renderCart();
         } catch (error) {
             window.cupomAtivo = null;
             cupomResult.innerHTML = `<span style="color: #e74c3c;">❌ ${error.message}</span>`;
