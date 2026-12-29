@@ -2614,21 +2614,29 @@ if (closeOrderDetailsEl) {
 document.addEventListener(
     'keydown',
     event => {
+        if (event.key !== 'Escape') {
+            return;
+        }
 
         if (
-            event.key === 'Escape' &&
             orderDetailsEl &&
             !orderDetailsEl.hidden
         ) {
-
             orderDetailsEl.hidden = true;
 
             document.body.classList.remove(
                 'order-modal-open'
             );
 
+            return;
         }
 
+        if (
+            customerDetailsEl &&
+            !customerDetailsEl.hidden
+        ) {
+            closeCustomerDetails();
+        }
     }
 );
 
@@ -2714,20 +2722,10 @@ if (customersTableBodyEl) {
 
 
 if (closeCustomerDetailsEl) {
-
     closeCustomerDetailsEl.addEventListener(
         'click',
-        () => {
-
-            if (customerDetailsEl) {
-                customerDetailsEl.hidden = true;
-            }
-
-            document.body.classList.remove('customer-modal-open');
-
-        }
+        closeCustomerDetails
     );
-
 }
 
 if (productsTableBodyEl) {
@@ -4837,6 +4835,14 @@ function getTimestampValue(timestamp) {
 
 let adminCustomers = [];
 
+function closeCustomerDetails() {
+    if (customerDetailsEl) {
+        customerDetailsEl.hidden = true;
+    }
+
+    document.body.classList.remove('customer-modal-open');
+}
+
 
 async function loadCustomers() {
 
@@ -4844,9 +4850,7 @@ async function loadCustomers() {
         return;
     }
 
-    if (customerDetailsEl) {
-        customerDetailsEl.hidden = true;
-    }
+    closeCustomerDetails();
 
     if (customersLoadingEl) {
         customersLoadingEl.hidden = false;
@@ -5327,6 +5331,11 @@ function openCustomerDetails(customerId) {
 
 
     customerDetailsEl.hidden = false;
+
+    if (customerDetailsBodyEl) {
+        customerDetailsBodyEl.scrollTop = 0;
+    }
+
     document.body.classList.add('customer-modal-open');
 
 }
